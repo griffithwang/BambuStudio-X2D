@@ -1,9 +1,12 @@
-![image](https://user-images.githubusercontent.com/106916061/179006347-497d24c0-9bd6-45b7-8c49-d5cc8ecfe5d7.png)
-# BambuStudio
+# BambuStudio X2D Mixed Layer Heights
+
+本项目基于 Bambu Studio 2.9.2.62，在官方更新前为 X2D 实现了混合喷嘴口径切片，并增加了可选的辅助喷嘴层高倍率。比如用 0.2 mm 主喷嘴以 0.08 mm 层高打印 PLA 模型，同时让 0.4 mm 辅助喷嘴以 3 倍层高（0.24 mm）打印 PETG 支撑主体。这样可以保留模型细节，同时减少支撑需要打印的层数。
+
+拓竹预计于 **2027 年 2 月**为未配备 Filament Track Switch 的 X2D 推出官方混合喷嘴口径支持，配备该切换器的 X2D 预计为 **2027 年 3 月**。本仓库的 Windows 版本已可下载，2、3、4 倍辅助层高选择是本分支的改进。[拓竹官方公告](https://forum.bambulab.com/t/mixed-nozzle-size-printing-is-coming-to-h2d-h2c-and-x2d/261957)
 
 ## X2D 混合喷嘴口径（Windows x64）
 
-这个分支基于 Bambu Studio 2.9.2.62，为 X2D 启用 Studio 原生的多口径界面。解压 [X2D 版本](https://github.com/griffithwang/BambuStudio-X2D/releases) 后运行其中的 `bambu-studio.exe`，在「准备」页选择 Bambu Lab X2D。
+下载并解压 Windows x64 便携包，运行其中的 `install-dir/bambu-studio.exe`，在「准备」页选择 Bambu Lab X2D。同一发布页附有可编辑的 PLA 模型与 PETG 支撑测试工程。[下载 Windows 版和测试工程](https://github.com/griffithwang/BambuStudio-X2D-Mixed-Layer-Heights/releases/latest)
 
 1. 点击喷嘴卡片上方的「单口径模式」，切换到「多口径模式」。
 2. 点击主、辅助喷嘴卡片各自的编辑图标，设置实际安装的直径。对于主 0.2 mm、辅 0.4 mm 的组合，在项目耗材列表中将 PLA 右侧的口径设为 0.2，将 PETG 设为 0.4。
