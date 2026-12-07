@@ -4,7 +4,20 @@
 
 拓竹预计于 **2027 年 2 月**为未配备 Filament Track Switch 的 X2D 推出官方混合喷嘴口径支持，配备该切换器的 X2D 预计为 **2027 年 3 月**。本仓库的 Windows 版本已可下载，2、3、4 倍辅助层高选择是本分支的改进。[拓竹官方公告](https://forum.bambulab.com/t/mixed-nozzle-size-printing-is-coming-to-h2d-h2c-and-x2d/261957)
 
-## X2D 混合喷嘴口径（Windows x64）
+## 两个 Windows x64 版本怎么选
+
+| | R2 多倍层高版（日常使用） | R1 官方程序版（备用） |
+| --- | --- | --- |
+| 实现 | 从源码编译，修改了切片引擎和界面 | 保留拓竹签名的程序，通过外部规则启用 X2D 混合口径 |
+| 主 0.2、辅 0.4 | 工艺直接显示主喷嘴实际层高，辅助可选 2、3、4 倍 | 使用原有自动合层，常规辅助层高通常为主喷嘴的 2 倍 |
+| 远程视频 | 测试中遇到云端摄像头返回 403；原因尚未确认 | 沿用官方程序的摄像头连接方式，需要远程预览时可优先试用 |
+| 下载 | [下载 R2 ZIP](https://github.com/griffithwang/BambuStudio-X2D-Mixed-Layer-Heights/releases/download/x2d-v2.9.2.62-r2/BambuStudio-X2D-2.9.2.62-301942d-Windows-x64-portable.zip) · [版本目录](versions/r2/) | [下载 R1 ZIP](https://github.com/griffithwang/BambuStudio-X2D-Mixed-Layer-Heights/releases/download/x2d-v2.9.2.62-r1/BambuStudio-X2D-2.9.2.62-Windows-x64.zip) · [版本目录](versions/r1/) |
+
+**为什么给辅助喷嘴单独设置倍率？** X2D 的主喷嘴采用近端挤出，适合用薄层保留模型细节。辅助喷嘴采用远端挤出，长送料路径使它对短距离、小流量挤出的控制精度相对较低。R2 允许辅助喷嘴用较厚的层打印 PETG 支撑主体，减少细薄层的挤出次数，同时保留 PLA 模型的主喷嘴层高。首层、支撑接触面和过渡区域由切片器分别处理。
+
+两个 ZIP 请分别解压。用 R1 重新切片会按 R1 的自动合层规则生成路径；需要 3 倍或 4 倍时请用 R2 切片。
+
+## R2 使用方法
 
 下载并解压 Windows x64 便携包，运行其中的 `install-dir/bambu-studio.exe`，在「准备」页选择 Bambu Lab X2D。同一发布页附有可编辑的 PLA 模型与 PETG 支撑测试工程。[下载 Windows 版和测试工程](https://github.com/griffithwang/BambuStudio-X2D-Mixed-Layer-Heights/releases/latest)
 
