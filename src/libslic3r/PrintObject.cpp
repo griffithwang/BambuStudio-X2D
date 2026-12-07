@@ -2360,8 +2360,8 @@ static int shell_band_size(const PrintObject &object, double nozzle_diameter, do
 {
     if (object.print()->single_diameter_layering_nozzle() > EPSILON)
         return 1;
-    return int(adaptive_layer_band_size(
-        nozzle_diameter, layer_grid_nozzle_diameter(object.print()->full_print_config()), base_layer_height));
+    const DynamicPrintConfig &full_config = object.print()->full_print_config();
+    return int(adaptive_layer_band_size(full_config, nozzle_diameter, layer_grid_nozzle_diameter(full_config), base_layer_height));
 }
 
 static EffectiveShellParameters effective_top_shell_parameters(
@@ -4450,6 +4450,11 @@ static double band_reference_nozzle(const PrintObject &object)
     return min_nozzle;
 }
 
+static double repair_layer_height_ceiling(const AdaptiveLayerHeightRange &range, double nozzle_diameter)
+{
+    return range.max_layer_count == 0 ? nozzle_diameter : range.max_height;
+}
+
 // Decide which layers each wall region keeps. The object is sliced at the layer height of the smallest
 // nozzle of the print; a larger nozzle then keeps one contour out of every band and drops the ones below
 // it, instead of merging them into it. Bands are a global grid shared by every region using the same
@@ -4523,7 +4528,8 @@ void PrintObject::compute_adaptive_merge_groups()
         size_t tail_bottom_idx = previous_top_idx + 1;
         while (tail_bottom_idx > bottom_idx && tail_height < range.min_height - EPSILON)
             tail_height += layer_heights[-- tail_bottom_idx];
-        if (tail_bottom_idx == bottom_idx || ! range.contains(tail_height) ||
+        if (tail_bottom_idx == bottom_idx || ! range.allows_layer_count(tail_top_idx - tail_bottom_idx + 1) ||
+            ! range.allows_layer_count(tail_bottom_idx - bottom_idx) || ! range.contains(tail_height) ||
             ! range.contains(span_height(bottom_idx, tail_bottom_idx - 1)))
             return false;
         split_top_idx = tail_bottom_idx - 1;
@@ -4559,8 +4565,10 @@ void PrintObject::compute_adaptive_merge_groups()
         const double nozzle = region_nozzles[region_id];
         if (nozzle <= EPSILON)
             continue;
-        const AdaptiveLayerHeightRange range = adaptive_layer_height_range(nozzle);
-        const size_t band_size = adaptive_layer_band_size(nozzle, min_nozzle, m_slicing_params.layer_height);
+        const AdaptiveLayerHeightRange range = adaptive_layer_merge_height_range(this->print()->full_print_config(),
+            nozzle, min_nozzle, m_slicing_params.layer_height);
+        const size_t band_size = adaptive_layer_band_size(this->print()->full_print_config(),
+                                                         nozzle, min_nozzle, m_slicing_params.layer_height);
 
         std::vector<unsigned char> has_material(layer_count, 0);
         for (size_t layer_idx = 0; layer_idx < layer_count; ++ layer_idx)
@@ -4638,7 +4646,8 @@ void PrintObject::compute_adaptive_merge_groups()
             auto absorb = [&](double ceiling) {
                 if (above != nullptr) {
                     const double height = span_height(layer_idx, above->top_idx);
-                    if (height >= range.min_height - EPSILON && height <= ceiling + EPSILON) {
+                    if (range.allows_layer_count(above->top_idx - layer_idx + 1) &&
+                        height >= range.min_height - EPSILON && height <= ceiling + EPSILON) {
                         above->bottom_idx    = layer_idx;
                         above->merged_height = height;
                         return true;
@@ -4646,7 +4655,8 @@ void PrintObject::compute_adaptive_merge_groups()
                 }
                 if (below != nullptr) {
                     const double height = span_height(below->bottom_idx, run_top);
-                    if (height >= range.min_height - EPSILON && height <= ceiling + EPSILON) {
+                    if (range.allows_layer_count(run_top - below->bottom_idx + 1) &&
+                        height >= range.min_height - EPSILON && height <= ceiling + EPSILON) {
                         below->top_idx       = run_top;
                         below->merged_height = height;
                         return true;
@@ -4669,14 +4679,16 @@ void PrintObject::compute_adaptive_merge_groups()
             // Heights inside the preferred window come first, and a whole slab before a cut one: both neighbours
             // are offered the preferred ceiling, then the run may be re-cut with the band below, and only then
             // may a neighbour grow to the relaxed ceiling. Same order as the orphan resolution below.
-            if (absorb(range.max_height) || split() || absorb(nozzle))
+            const double repair_ceiling = repair_layer_height_ceiling(range, nozzle);
+            if (absorb(range.max_height) || split() ||
+                (repair_ceiling > range.max_height + EPSILON && absorb(repair_ceiling)))
                 for (size_t idx = layer_idx; idx <= run_top; ++ idx)
                     covered[idx] = 1;
             else {
                 Polygons run_area;
                 for (size_t idx = layer_idx; idx <= run_top; ++ idx)
                     polygons_append(run_area, to_polygons(m_layers[idx]->get_region(region_id)->raw_slices));
-                pending_orphans.push_back({ region_id, range, nozzle, layer_idx, run_top, "no-band",
+                pending_orphans.push_back({ region_id, range, repair_ceiling, layer_idx, run_top, "no-band",
                                             union_ex(run_area) });
             }
             layer_idx = run_top + 1;
@@ -4867,7 +4879,8 @@ void PrintObject::compute_adaptive_merge_groups()
                 const double height = span_height(bottom_idx, slab.top_idx);
                 // A band that absorbed an orphan may exceed the preferred 0.7D ceiling. Keep the same 1.0D
                 // ceiling used when it was accepted; otherwise it is turned into an empty patch here.
-                if (height > event.nozzle + EPSILON)
+                if (height > repair_layer_height_ceiling(event.range, event.nozzle) + EPSILON ||
+                    ! event.range.allows_layer_count(slab.top_idx - bottom_idx + 1))
                     continue;
                 if (height < event.range.min_height - EPSILON) {
                     thin_bottom_idx = bottom_idx;
@@ -4918,11 +4931,11 @@ void PrintObject::compute_adaptive_merge_groups()
                 if (! covered.empty()) {
                     const bool floating = thin_bottom_idx > 0 && ! adaptive_printable_pieces(
                         diff_ex(covered, m_layers[thin_bottom_idx - 1]->lslices), event.nozzle).empty();
-                    pending_orphans.push_back({ region_id, event.range, event.nozzle,
+                    pending_orphans.push_back({ region_id, event.range, repair_layer_height_ceiling(event.range, event.nozzle),
                                                 thin_bottom_idx, slab.top_idx, "too-thin", std::move(covered), floating });
                 }
                 if (! exposed.empty())
-                    pending_orphans.push_back({ region_id, event.range, event.nozzle,
+                    pending_orphans.push_back({ region_id, event.range, repair_layer_height_ceiling(event.range, event.nozzle),
                                                 thin_bottom_idx, slab.top_idx, "too-thin", std::move(exposed), false, true });
                 band_orphans.push_back({ thin_bottom_idx, slab.top_idx, unassigned });
             }
@@ -5025,10 +5038,13 @@ void PrintObject::compute_adaptive_merge_groups()
                     if (! split_before_tail(donor.patch.bottom_idx, donor.patch.top_idx, orphan.top_idx,
                                             orphan.range, split_top_idx))
                         continue;
-                } else if (mode == Recovery::FromAbove ?
-                               span_height(orphan.bottom_idx, donor.patch.top_idx) > ceiling + EPSILON :
-                               span_height(donor.patch.bottom_idx, orphan.top_idx) > ceiling + EPSILON)
-                    continue;
+                } else {
+                    const size_t bottom = mode == Recovery::FromAbove ? orphan.bottom_idx : donor.patch.bottom_idx;
+                    const size_t top = mode == Recovery::FromAbove ? donor.patch.top_idx : orphan.top_idx;
+                    if (span_height(bottom, top) > ceiling + EPSILON ||
+                        ! orphan.range.allows_layer_count(top - bottom + 1))
+                        continue;
+                }
 
                 m_print->throw_if_canceled();
                 ExPolygons recovered = intersection_ex(donor.patch.area(), remaining);
@@ -5106,8 +5122,8 @@ void PrintObject::compute_adaptive_merge_groups()
             (recover(Recovery::FromAbove, orphan.range.max_height) ||
              recover(Recovery::FromBelow, orphan.range.max_height) ||
              recover(Recovery::Split, orphan.range.max_height) ||
-             recover(Recovery::FromAbove, orphan.max_height) ||
-             recover(Recovery::FromBelow, orphan.max_height)))
+             (orphan.max_height > orphan.range.max_height + EPSILON &&
+              (recover(Recovery::FromAbove, orphan.max_height) || recover(Recovery::FromBelow, orphan.max_height)))))
             continue;
 
         for (size_t idx = orphan.bottom_idx; idx <= orphan.top_idx; ++ idx) {
@@ -5627,8 +5643,10 @@ void PrintObject::combine_adaptive_infill()
             // otherwise each tool is decimated on its own.
             for (const FillGroup &group : fill_groups) {
                 const double nozzle = nozzle_diameter_for_filament(print_config, group.filament);
-                const AdaptiveLayerHeightRange       range     = adaptive_layer_height_range(nozzle);
-                const size_t                         band_size = adaptive_layer_band_size(nozzle, min_nozzle, m_slicing_params.layer_height);
+                const AdaptiveLayerHeightRange range = adaptive_layer_merge_height_range(this->print()->full_print_config(),
+                    nozzle, min_nozzle, m_slicing_params.layer_height);
+                const size_t band_size = adaptive_layer_band_size(this->print()->full_print_config(),
+                    nozzle, min_nozzle, m_slicing_params.layer_height);
 
                 std::vector<ExPolygons> mergeable(layer_count);
                 for (size_t layer_idx = 0; layer_idx < layer_count; ++layer_idx) {
@@ -5731,7 +5749,7 @@ void PrintObject::combine_adaptive_infill()
                         bool       found = false;
                         for (size_t candidate = top_idx + 1; candidate-- > 0;) {
                             height += layer_heights[candidate];
-                            if (height > range.max_height + EPSILON)
+                            if (height > range.max_height + EPSILON || ! range.allows_layer_count(top_idx - candidate + 1))
                                 break;
                             if (candidate != top_idx)
                                 common = intersection_ex(common, remainder[candidate]);
@@ -5787,7 +5805,9 @@ void PrintObject::combine_adaptive_infill()
                         if (layer_idx == 0 || patch.top_idx != layer_idx - 1 || patch.area.empty())
                             continue;
                         const double height = patch.merged_height + layer_heights[layer_idx];
-                        if (height < range.min_height - EPSILON || height > nozzle + EPSILON)
+                        if (height < range.min_height - EPSILON ||
+                            height > repair_layer_height_ceiling(range, nozzle) + EPSILON ||
+                            ! range.allows_layer_count(layer_idx - patch.bottom_idx + 1))
                             continue;
 
                         ExPolygons extended_area = intersection_ex(patch.area, remainder[layer_idx]);
@@ -5832,7 +5852,9 @@ void PrintObject::combine_adaptive_infill()
                         if (patch.bottom_idx != layer_idx + 1 || patch.area.empty())
                             continue;
                         const double height = patch.merged_height + layer_heights[layer_idx];
-                        if (height < range.min_height - EPSILON || height > nozzle + EPSILON)
+                        if (height < range.min_height - EPSILON ||
+                            height > repair_layer_height_ceiling(range, nozzle) + EPSILON ||
+                            ! range.allows_layer_count(patch.top_idx - layer_idx + 1))
                             continue;
 
                         ExPolygons extended_area = intersection_ex(patch.area, remainder[layer_idx]);

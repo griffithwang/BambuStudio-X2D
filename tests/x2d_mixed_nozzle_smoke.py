@@ -1,6 +1,7 @@
-"""Slice the X2D PETG support project with both supported nozzle orders."""
+"""Verify X2D mixed-nozzle slicing and auxiliary layer ratios in G-code."""
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -11,12 +12,14 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 PROJECT_SETTINGS = "Metadata/project_settings.config"
+MODEL_SETTINGS = "Metadata/model_settings.config"
 FIXTURE = Path(__file__).resolve().parent / "data" / "x2d-petg-support.3mf"
 FEATURES = {"Outer wall": 0, "Support": 1, "Support interface": 1}
 TOOL = re.compile(r"T(\d+)(?:\s+H-?\d+)?")
 EXTRUSION = re.compile(r"(?:^|\s)E(\d*\.\d+|\d+)(?:\s|$)")
 XY_MOVE = re.compile(r"(?:^|\s)[XY]-?\d")
 WIPE_REHEAT = re.compile(r"^M104 T(\d+) S(\d+) .*Wipe tower reheat before wipe")
+AUXILIARY_LAYER_RATIO = "x2d_auxiliary_layer_ratio"
 
 
 def require(condition, message):
@@ -33,7 +36,7 @@ def resolve_filament(directory, name):
     return merged | preset
 
 
-def update_project(path, diameters):
+def update_project(path, diameters, ratio, layer_height, auxiliary_only):
     diameter_strings = [str(diameter) for diameter in diameters]
     with ZipFile(FIXTURE) as source, ZipFile(path, "w", ZIP_DEFLATED) as project:
         for name in source.namelist():
@@ -47,18 +50,31 @@ def update_project(path, diameters):
                     min_layer_height=["0.04" if diameter == 0.2 else "0.08" for diameter in diameters],
                     max_layer_height=["0.14" if diameter == 0.2 else "0.28" for diameter in diameters],
                 )
+                settings["layer_height"] = str(layer_height)
+                if ratio is not None:
+                    settings[AUXILIARY_LAYER_RATIO] = str(ratio)
+                if auxiliary_only:
+                    settings.update(enable_support="0", enable_prime_tower="0")
                 data = json.dumps(settings).encode()
+            elif auxiliary_only and name == MODEL_SETTINGS:
+                model = ET.fromstring(data)
+                model.find("object/metadata[@key='extruder']").set("value", "2")
+                data = ET.tostring(model, encoding="utf-8", xml_declaration=True)
             project.writestr(name, data)
 
 
-def check_gcode(payload, temperatures):
+def check_gcode(payload, temperatures=None):
     active_material = None
     feature = ""
+    height = None
     extrusion = {role: set() for role in FEATURES}
+    heights = {role: Counter() for role in FEATURES}
     reheat = set()
     for line in payload.decode().splitlines():
         if line.startswith("; FEATURE: "):
             feature = line.removeprefix("; FEATURE: ").strip()
+        if line.startswith("; LAYER_HEIGHT: "):
+            height = round(float(line.removeprefix("; LAYER_HEIGHT: ")), 4)
         command = line.partition(";")[0].strip()
         tool = TOOL.fullmatch(command)
         if tool:
@@ -71,14 +87,18 @@ def check_gcode(payload, temperatures):
             amount = EXTRUSION.search(command)
             if amount and float(amount[1]) > 0:
                 extrusion[feature].add(active_material)
+                require(height is not None, f"Missing extrusion height in {feature}")
+                heights[feature][height] += 1
 
-    for feature, material in FEATURES.items():
-        require(extrusion[feature] == {material}, f"Incorrect filament in {feature}: {extrusion[feature]}")
-    require(reheat == {(1, temperatures[0]), (0, temperatures[1])},
-            f"Unexpected X2D main/auxiliary reheating: {sorted(reheat)}")
+    if temperatures is not None:
+        for feature, material in FEATURES.items():
+            require(extrusion[feature] == {material}, f"Incorrect filament in {feature}: {extrusion[feature]}")
+        require(reheat == {(1, temperatures[0]), (0, temperatures[1])},
+                f"Unexpected X2D main/auxiliary reheating: {sorted(reheat)}")
+    return heights
 
 
-def check_package(path, diameters, temperatures):
+def check_package(path, diameters, temperatures, ratio=None):
     with ZipFile(path) as package:
         settings = json.loads(package.read(PROJECT_SETTINGS))
         plate = ET.fromstring(package.read("Metadata/slice_info.config")).find("plate")
@@ -87,6 +107,8 @@ def check_package(path, diameters, temperatures):
 
     require(settings["printer_model"] == "Bambu Lab X2D", "Incorrect project machine")
     require(settings["multi_nozzle_diameter_mode"] == "1", "Multi-diameter slicing was disabled")
+    require(settings.get(AUXILIARY_LAYER_RATIO, "2") == str(ratio or 2),
+            "Auxiliary layer ratio did not survive the project export")
     require([float(value) for value in settings["nozzle_diameter"]] == diameters,
             f"Incorrect project nozzle diameters: {settings['nozzle_diameter']}")
     require(list(map(int, settings["physical_extruder_map"])) == [1, 0], "Incorrect X2D physical tool order")
@@ -113,13 +135,13 @@ def check_package(path, diameters, temperatures):
         require(float(nozzle.get("nozzle_diameter")) == diameter, f"Wrong extruder {extruder} diameter")
         require(filament.get("group_id") == nozzle.get("id"), f"{material} routed to wrong nozzle")
 
-    check_gcode(payload, temperatures)
+    return check_gcode(payload, temperatures)
 
 
-def run_case(exe, directory, diameters):
+def run_case(exe, directory, diameters, *, ratio=None, layer_height=0.10, auxiliary_only=False, extra_args=()):
     directory.mkdir(parents=True, exist_ok=True)
     project = directory / "support.3mf"
-    update_project(project, diameters)
+    update_project(project, diameters, ratio, layer_height, auxiliary_only)
     profiles = exe.parent / "resources" / "profiles" / "BBL" / "filament"
     filament_paths = []
     temperatures = []
@@ -138,26 +160,81 @@ def run_case(exe, directory, diameters):
         str(exe), "--datadir", str(directory / "studio-data"), "--outputdir", str(directory),
         "--load-filaments", ";".join(map(str, filament_paths)),
         "--filament-diameter-map", ";".join(map(str, diameters)),
-        "--debug", "4", "--slice", "1", "--export-3mf", output.name, str(project),
+        "--debug", "4", *extra_args, "--slice", "1", "--export-3mf", output.name, str(project),
     ]
     with (directory / "slice.log").open("wb") as log:
         result = subprocess.run(command, cwd=directory, stdout=log, stderr=subprocess.STDOUT, timeout=180)
-    detail = result_file.read_text(encoding="utf-8") if result_file.is_file() else "missing result.json"
-    require(result.returncode == 0 and output.is_file(),
-            f"Slice failed ({result.returncode}) in {directory}: {detail}")
-    check_package(output, diameters, temperatures)
-    print(f"X2D main {diameters[0]:g} mm PLA / auxiliary {diameters[1]:g} mm PETG support: passed")
+    require(result_file.is_file(), f"Missing result.json in {directory} (exit {result.returncode})")
+    detail = json.loads(result_file.read_text(encoding="utf-8"))
+    return result.returncode, detail, output, temperatures
+
+
+def check_success(exe, directory, diameters, main_height, support_height, *, ratio=None, layer_height=0.10):
+    code, detail, output, temperatures = run_case(exe, directory, diameters, ratio=ratio, layer_height=layer_height)
+    require(code == 0 and detail["return_code"] == 0 and output.is_file(),
+            f"Slice failed ({code}) in {directory}: {detail.get('error_string')}")
+    heights = check_package(output, diameters, temperatures, ratio)
+    require(heights["Outer wall"].most_common(1)[0][0] == main_height,
+            f"Unexpected nominal main wall height: {heights['Outer wall']}")
+    require(heights["Support"].most_common(1)[0][0] == support_height,
+            f"Expected {support_height:g} mm for the most common support height, got {heights['Support']}")
+    require(max(heights["Support"]) <= support_height and max(heights["Support interface"]) <= support_height,
+            f"PETG support exceeds the requested height: {heights}")
+    print(f"{directory.name}: PLA walls {main_height:g} mm, nominal PETG support {support_height:g} mm: passed")
+
+
+def check_out_of_range(exe, directory):
+    code, detail, output, _ = run_case(exe, directory, [0.2, 0.4], ratio=4, layer_height=0.16)
+    require(code != 0 and detail["return_code"] != 0 and not output.is_file(),
+            f"Out-of-range 0.32 mm auxiliary layers were not rejected: {detail}")
+
+    # The standard CLI result uses a generic validation error. In diagnostic mode
+    # it also exposes the message that Studio shows, while the upper limit still applies.
+    code, detail, output, _ = run_case(exe, directory / "diagnostic", [0.2, 0.4], ratio=4,
+                                       layer_height=0.16, extra_args=("--no-check",))
+    message = detail.get("error_string", "")
+    require(code != 0 and detail["return_code"] != 0 and not output.is_file(),
+            f"Out-of-range 0.32 mm auxiliary layers were not rejected in diagnostic mode: {detail}")
+    require("0.28" in message and ("layer height" in message.lower() or "层高" in message),
+            f"Slice failed without explaining the auxiliary layer-height limit: {message}")
+    print(f"{directory.name}: out-of-range auxiliary height correctly rejected")
+
+
+def check_auxiliary_only(exe, directory, ratio=None):
+    code, detail, output, _ = run_case(
+        exe, directory, [0.2, 0.4], ratio=ratio, layer_height=0.16, auxiliary_only=True
+    )
+    require(code == 0 and detail["return_code"] == 0 and output.is_file(),
+            f"Single-nozzle slice failed ({code}): {detail.get('error_string')}")
+    with ZipFile(output) as package:
+        plate = ET.fromstring(package.read("Metadata/slice_info.config")).find("plate")
+        used = [entry for entry in plate.findall("filament") if float(entry.get("used_g", "0")) > 0]
+        require(len(used) == 1 and used[0].get("type") == "PETG" and used[0].get("nozzle_diameter") == "0.40",
+                f"Expected to slice the model using only the 0.4 mm PETG nozzle: {[entry.attrib for entry in used]}")
+        heights = check_gcode(package.read("Metadata/plate_1.gcode"))["Outer wall"]
+    require(next(iter(heights), None) == 0.10 and heights.most_common(1)[0][0] == 0.16,
+            f"Single-nozzle layer heights changed: {heights}")
+    print(f"{directory.name}: auxiliary-only first layer 0.10 mm, nominal layer 0.16 mm: passed")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path, help="Path to the bundled bambu-studio executable")
     parser.add_argument("--output-dir", type=Path, default=Path("x2d-smoke"))
+    parser.add_argument("--baseline-only", action="store_true", help="Check the automatic layer heights of older builds")
     args = parser.parse_args()
     exe = args.studio.resolve(strict=True)
-    for main_diameter, auxiliary_diameter in ((0.2, 0.4), (0.4, 0.2)):
-        case = args.output_dir.resolve() / f"X2D-{main_diameter:g}-{auxiliary_diameter:g}"
-        run_case(exe, case, [main_diameter, auxiliary_diameter])
+    root = args.output_dir.resolve()
+    check_success(exe, root / "X2D-0.2-0.4-auto", [0.2, 0.4], 0.05, 0.10)
+    check_success(exe, root / "X2D-0.4-0.2-auto", [0.4, 0.2], 0.10, 0.05)
+    check_auxiliary_only(exe, root / "X2D-auxiliary-only-default")
+    if not args.baseline_only:
+        check_success(exe, root / "X2D-0.2-0.4-2x", [0.2, 0.4], 0.05, 0.10, ratio=2)
+        check_success(exe, root / "X2D-0.2-0.4-3x", [0.2, 0.4], 0.08, 0.24, ratio=3, layer_height=0.16)
+        check_success(exe, root / "X2D-0.2-0.4-4x", [0.2, 0.4], 0.06, 0.24, ratio=4, layer_height=0.12)
+        check_success(exe, root / "X2D-0.4-0.2-4x-ignored", [0.4, 0.2], 0.10, 0.05, ratio=4)
+        check_auxiliary_only(exe, root / "X2D-auxiliary-only-4x-ignored", ratio=4)
+        check_out_of_range(exe, root / "X2D-0.2-0.4-4x-too-tall")
 
 
 if __name__ == "__main__":

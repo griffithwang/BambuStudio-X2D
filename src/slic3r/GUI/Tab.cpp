@@ -3106,6 +3106,8 @@ void TabPrint::build()
         auto optgroup = page->new_optgroup(L("Layer height"), L"param_layer_height");
         append_nozzle_scaled_option(optgroup, "layer_height", "layer-height");
         append_nozzle_scaled_option(optgroup, "initial_layer_print_height", "layer-height");
+        if (m_type == Preset::TYPE_PRINT)
+            optgroup->append_single_option_line("x2d_auxiliary_layer_ratio", "layer-height");
         optgroup->append_single_option_line("enable_mixed_color_sublayer");
 
         optgroup = page->new_optgroup(L("Line width"), L"param_line_width");
@@ -3562,6 +3564,8 @@ void TabPrint::toggle_options()
     }
 
     m_config_manipulation.toggle_print_fff_options(m_config, int(intptr_t(m_variant_switch->GetClientData())), m_type < Preset::TYPE_COUNT);
+    if (Line *line = m_active_page->get_line("x2d_auxiliary_layer_ratio"))
+        line->toggle_visible = is_x2d_auxiliary_layer_ratio_available(m_preset_bundle->full_config());
     toggle_project_support_z_distance_lines();
 
     Field *field = m_active_page->get_field("support_style");

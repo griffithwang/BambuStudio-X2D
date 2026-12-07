@@ -266,6 +266,7 @@ bool Print::invalidate_state_by_config_options(const ConfigOptionResolver & /* n
             || opt_key == "nozzle_diameter"
             || opt_key == "filament_diameter_map"
             || opt_key == "multi_nozzle_diameter_mode"
+            || opt_key == "x2d_auxiliary_layer_ratio"
             || opt_key == "resolution"
             || opt_key == "precise_z_height"
             || opt_key == "filament_shrink"
@@ -1425,6 +1426,24 @@ StringObjectException Print::validate(std::vector<StringObjectException> *warnin
 
     if (extruders.empty())
         return { L("No extrusions under current settings.") };
+
+    const int auxiliary_ratio = x2d_auxiliary_layer_ratio(m_full_print_config);
+    if (m_single_diameter_layering_nozzle <= EPSILON && auxiliary_ratio > 2 &&
+        std::any_of(extruders.begin(), extruders.end(), [this](unsigned int filament) {
+            return std::abs(nozzle_diameter_for_filament(m_config, filament + 1) - 0.4) <= EPSILON;
+        })) {
+        const double subdivision = layer_grid_subdivision(m_full_print_config);
+        const AdaptiveLayerHeightRange auxiliary_range = adaptive_layer_height_range(0.4);
+        for (const PrintObject *object : m_objects) {
+            const double target_height = auxiliary_ratio * object->config().layer_height.value / subdivision;
+            if (target_height > auxiliary_range.max_height + EPSILON)
+                return { L("The selected X2D auxiliary layer ratio exceeds the 0.4 mm nozzle limit of 0.28 mm. Reduce the layer height or select a lower ratio."),
+                         object, "layer_height" };
+            if (target_height < auxiliary_range.min_height - EPSILON)
+                return { L("The selected X2D auxiliary layer ratio is below the 0.4 mm nozzle minimum of 0.08 mm. Increase the layer height or select a higher ratio."),
+                         object, "layer_height" };
+        }
+    }
 
     if (m_config.print_sequence == PrintSequence::ByObject && m_objects.size() > 1) {
         if (m_config.timelapse_type == TimelapseType::tlSmooth)
@@ -4220,6 +4239,8 @@ void Print::_make_wipe_tower()
     wipe_tower.set_multi_diameter_print(this->uses_multiple_nozzle_diameters());
     wipe_tower.set_tower_grid_reference_nozzle(float(layer_grid_nozzle_diameter(m_full_print_config)));
     wipe_tower.set_tower_grid_layer_height(float(m_objects.front()->slicing_parameters().layer_height));
+    wipe_tower.set_x2d_auxiliary_layer_ratio(
+        m_single_diameter_layering_nozzle <= EPSILON ? x2d_auxiliary_layer_ratio(m_full_print_config) : 2);
     wipe_tower.set_per_nozzle_tower_params(multi_nozzle_diameter_mode_enabled(m_full_print_config));
     wipe_tower.set_nozzle_group_result(*group_result);
     wipe_tower.set_shared_print_bed(this->get_extruder_shared_printable_polygon());

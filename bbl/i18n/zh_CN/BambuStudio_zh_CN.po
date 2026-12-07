@@ -535,6 +535,21 @@ msgstr "层高"
 msgid "Slicing height for each layer. Smaller layer height means more accurate and more printing time"
 msgstr "每一层的切片高度。越小的层高意味着更高的精度和更长的打印时间。"
 
+msgid "X2D auxiliary layer ratio"
+msgstr "X2D 辅助喷嘴层高倍率"
+
+msgid "2× (default)"
+msgstr "2 倍（默认）"
+
+msgid "Number of 0.2 mm main-nozzle layers covered by one 0.4 mm auxiliary-nozzle layer where possible. The 0.4 mm nozzle supports layer heights up to 0.28 mm. The first layer and areas near layer boundaries can use different heights."
+msgstr "在可合并的区域，0.4 mm 辅助喷嘴每层覆盖的 0.2 mm 主喷嘴层数。0.4 mm 喷嘴的层高上限为 0.28 mm。首层和层边界附近的实际层高可能不同。"
+
+msgid "The selected X2D auxiliary layer ratio exceeds the 0.4 mm nozzle limit of 0.28 mm. Reduce the layer height or select a lower ratio."
+msgstr "按所选倍率计算的辅助喷嘴层高超过 0.4 mm 喷嘴的层高上限 0.28 mm。请降低工艺层高或选择更低的倍率。"
+
+msgid "The selected X2D auxiliary layer ratio is below the 0.4 mm nozzle minimum of 0.08 mm. Increase the layer height or select a higher ratio."
+msgstr "按所选倍率计算的辅助喷嘴层高低于 0.4 mm 喷嘴的层高下限 0.08 mm。请提高工艺层高或选择更高的倍率。"
+
 msgid "Printable height"
 msgstr "可打印高度"
 

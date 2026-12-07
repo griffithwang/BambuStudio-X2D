@@ -272,16 +272,17 @@ SupportMergePlan make_support_merge_plan(const PrintObject &object)
         plan.layer_heights.emplace_back(layer->height);
     }
 
-    const double grid_nozzle = layer_grid_nozzle_diameter(object.print()->full_print_config());
+    const DynamicPrintConfig &full_config = object.print()->full_print_config();
+    const double grid_nozzle = layer_grid_nozzle_diameter(full_config);
     const double base_height = object.slicing_parameters().layer_height;
 
-    auto make_candidate = [&print_config, grid_nozzle, base_height](int filament_id) {
+    auto make_candidate = [&print_config, &full_config, grid_nozzle, base_height](int filament_id) {
         SupportMergePlan::Candidate candidate;
         candidate.filament_id     = filament_id;
         candidate.nozzle_diameter = nozzle_diameter_for_filament(print_config, (unsigned int) filament_id);
-        candidate.window          = adaptive_layer_height_range(candidate.nozzle_diameter);
+        candidate.window          = adaptive_layer_merge_height_range(full_config, candidate.nozzle_diameter, grid_nozzle, base_height);
         candidate.band_size       = adaptive_layer_band_size(
-            candidate.nozzle_diameter, grid_nozzle, base_height);
+            full_config, candidate.nozzle_diameter, grid_nozzle, base_height);
         return candidate;
     };
 

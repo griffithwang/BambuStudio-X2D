@@ -37,6 +37,12 @@ namespace Slic3r {
 
 class DynamicPrintConfig;
 
+enum class X2DAuxiliaryLayerRatio {
+    Two,
+    Three,
+    Four,
+};
+
 enum GCodeFlavor : unsigned char {
     gcfMarlinLegacy, gcfKlipper, gcfRepRapSprinter, gcfRepRapFirmware, gcfRepetier, gcfTeacup, gcfMakerWare, gcfMarlinFirmware, gcfSailfish, gcfMach3, gcfMachinekit,
     gcfSmoothie, gcfNoExtrusion
@@ -1812,7 +1818,8 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
     ((ConfigOptionFloats,             filament_tower_ironing_area))
     ((ConfigOptionFloats,             filament_tower_interface_purge_volume))
     ((ConfigOptionInts,               filament_tower_interface_print_temp))
-    ((ConfigOptionBool,               enable_tower_interface_features)))
+    ((ConfigOptionBool,               enable_tower_interface_features))
+    ((ConfigOptionEnum<X2DAuxiliaryLayerRatio>, x2d_auxiliary_layer_ratio)))
 // This object is mapped to Perl as Slic3r::Config::Full.
 PRINT_CONFIG_CLASS_DERIVED_DEFINE0(
     FullPrintConfig,
@@ -2258,6 +2265,10 @@ bool has_authoritative_per_slot_nozzle_diameters(
 // that could make a path behave as multi-diameter goes through it, so a project with the mode off slices
 // and presents exactly as it did before multi-diameter printing existed. Missing option means off.
 bool multi_nozzle_diameter_mode_enabled(const ConfigOptionResolver &config);
+
+// The configurable ratio applies to the fixed 0.2 mm main and 0.4 mm auxiliary X2D pairing.
+bool is_x2d_auxiliary_layer_ratio_available(const ConfigBase &config);
+int x2d_auxiliary_layer_ratio(const ConfigBase &config);
 
 // printer_variant of the system printer multi-diameter mode slices against.
 inline constexpr const char *canonical_multi_nozzle_printer_variant() { return "0.4"; }

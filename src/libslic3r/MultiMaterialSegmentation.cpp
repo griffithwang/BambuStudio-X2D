@@ -1333,18 +1333,19 @@ static EffectiveColorPenetrationLayers effective_color_penetration_layers(
         config.bottom_color_penetration_layers.value,
         1
     };
-    if (! multi_nozzle_diameter_mode_enabled(object.print()->full_print_config()))
+    const DynamicPrintConfig &full_config = object.print()->full_print_config();
+    if (! multi_nozzle_diameter_mode_enabled(full_config))
         return out;
 
     const unsigned int wall_filament = filament_override > 0 ?
         filament_override : (unsigned int) config.wall_filament.value;
     const double nozzle_diameter = nozzle_diameter_for_filament(
         object.print()->config(), wall_filament);
-    out.top = multi_nozzle_top_color_penetration_layers(object.print()->full_print_config(), nozzle_diameter, out.top);
-    out.bottom = multi_nozzle_bottom_color_penetration_layers(object.print()->full_print_config(), nozzle_diameter, out.bottom);
+    out.top = multi_nozzle_top_color_penetration_layers(full_config, nozzle_diameter, out.top);
+    out.bottom = multi_nozzle_bottom_color_penetration_layers(full_config, nozzle_diameter, out.bottom);
     // A plate sliced for a single diameter is already on that nozzle's band height, one layer per extrusion.
     out.band_size = object.print()->single_diameter_layering_nozzle() > EPSILON ? 1 : int(adaptive_layer_band_size(
-        nozzle_diameter, layer_grid_nozzle_diameter(object.print()->full_print_config()),
+        full_config, nozzle_diameter, layer_grid_nozzle_diameter(full_config),
         object.slicing_parameters().layer_height));
     auto scale_layers = [band_size = out.band_size](int layers) {
         return layers > 0 ? 1 + (layers - 1) * band_size : 0;

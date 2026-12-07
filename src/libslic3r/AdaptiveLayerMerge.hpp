@@ -11,6 +11,7 @@
 
 namespace Slic3r {
 
+class ConfigBase;
 class Layer;
 class PrintConfig;
 
@@ -18,8 +19,10 @@ struct AdaptiveLayerHeightRange
 {
     double min_height { 0. };
     double max_height { 0. };
+    size_t max_layer_count { 0 }; // Zero means there is no limit on the number of grid steps.
 
     bool contains(double height) const;
+    bool allows_layer_count(size_t count) const { return max_layer_count == 0 || count <= max_layer_count; }
 };
 
 struct AdaptiveMergePatch
@@ -110,7 +113,15 @@ bool has_multiple_used_nozzle_diameters(const PrintConfig &print_config, const s
 // layers: a 0.8 nozzle next to a 0.2 one keeps one contour out of every four. The ratio is corrected when
 // the resulting thickness falls outside what the nozzle can actually extrude. Returns 1 when the nozzle
 // has to print every layer on its own.
-size_t adaptive_layer_band_size(double nozzle_diameter, double min_nozzle_diameter, double base_layer_height);
+AdaptiveLayerHeightRange adaptive_layer_merge_height_range(double nozzle_diameter, double min_nozzle_diameter,
+                                                          double base_layer_height, int x2d_auxiliary_ratio);
+AdaptiveLayerHeightRange adaptive_layer_merge_height_range(const ConfigBase &config, double nozzle_diameter,
+                                                          double min_nozzle_diameter, double base_layer_height);
+
+size_t adaptive_layer_band_size(double nozzle_diameter, double min_nozzle_diameter, double base_layer_height,
+                                int x2d_auxiliary_ratio = 2);
+size_t adaptive_layer_band_size(const ConfigBase &config, double nozzle_diameter, double min_nozzle_diameter,
+                                double base_layer_height);
 
 // Split the complete layer stack into bands of band_size layers. The first band starts at the object base
 // and is extruded on its top layer with the complete merged height, so it rests on the bed or on the

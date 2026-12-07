@@ -5244,7 +5244,10 @@ float WipeTower::min_layer_height_for_filament(int filament_id) const
 float WipeTower::max_layer_height_for_filament(int filament_id) const
 {
     const float diameter = (filament_id >= 0 && size_t(filament_id) < m_filpar.size()) ? m_filpar[filament_id].nozzle_diameter : 0.f;
-    return diameter > 0.f ? float(adaptive_layer_height_range(diameter).max_height) : std::numeric_limits<float>::max();
+    const float reference = m_tower_grid_reference_nozzle > 0.f ? m_tower_grid_reference_nozzle : m_tower_grid_nozzle_diameter;
+    return diameter > 0.f ? float(adaptive_layer_merge_height_range(diameter, reference, m_tower_grid_layer_height,
+                                                                   m_x2d_auxiliary_layer_ratio).max_height) :
+                            std::numeric_limits<float>::max();
 }
 
 bool WipeTower::filament_can_print_height(int filament_id, float height) const
@@ -5259,7 +5262,7 @@ size_t WipeTower::preferred_band_size_for_filament(int filament_id) const
                                m_filpar[filament_id].nozzle_diameter : 0.f;
     const float reference = m_tower_grid_reference_nozzle > 0.f ?
                                 m_tower_grid_reference_nozzle : m_tower_grid_nozzle_diameter;
-    return adaptive_layer_band_size(diameter, reference, m_tower_grid_layer_height);
+    return adaptive_layer_band_size(diameter, reference, m_tower_grid_layer_height, m_x2d_auxiliary_layer_ratio);
 }
 
 float WipeTower::preferred_height_for_filament(int filament_id) const
@@ -6742,7 +6745,8 @@ void WipeTower::plan_merged_block_fill()
         const float reference_nozzle        = m_tower_grid_reference_nozzle > 0.f ?
                                                   m_tower_grid_reference_nozzle : m_tower_grid_nozzle_diameter;
         const float preferred_block_height =
-            float(adaptive_layer_band_size(block_nozzle_diameter, reference_nozzle, m_tower_grid_layer_height)) *
+            float(adaptive_layer_band_size(block_nozzle_diameter, reference_nozzle, m_tower_grid_layer_height,
+                                           m_x2d_auxiliary_layer_ratio)) *
             m_tower_grid_layer_height;
         const int  block_category = decode_block_category(block.block_key);
         // The slot under this band is filled by whatever visits the layer, but the slab still has to be a

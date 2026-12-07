@@ -437,6 +437,30 @@ static const std::vector<double> *configured_nozzle_diameters(const ConfigBase &
     return per_extruder != nullptr ? &per_extruder->values : nullptr;
 }
 
+bool is_x2d_auxiliary_layer_ratio_available(const ConfigBase &config)
+{
+    if (!multi_nozzle_diameter_mode_enabled(config) || printer_model_of(config) != "Bambu Lab X2D")
+        return false;
+
+    const auto *diameters = configured_nozzle_diameters(config);
+    return diameters != nullptr && diameters->size() == 2 &&
+           std::abs((*diameters)[0] - 0.2) < EPSILON &&
+           std::abs((*diameters)[1] - 0.4) < EPSILON;
+}
+
+int x2d_auxiliary_layer_ratio(const ConfigBase &config)
+{
+    const auto *option = config.option("x2d_auxiliary_layer_ratio");
+    if (option == nullptr || !is_x2d_auxiliary_layer_ratio_available(config))
+        return 2;
+
+    switch (static_cast<X2DAuxiliaryLayerRatio>(option->getInt())) {
+    case X2DAuxiliaryLayerRatio::Three: return 3;
+    case X2DAuxiliaryLayerRatio::Four: return 4;
+    default: return 2;
+    }
+}
+
 bool has_multiple_configured_nozzle_diameters(const ConfigBase &config)
 {
     if (! multi_nozzle_diameter_mode_enabled(config))
@@ -666,7 +690,7 @@ double wipe_tower_estimate_layer_height(const ConfigBase &config, const std::vec
             if (nozzle <= EPSILON)
                 continue;
             const double band_height =
-                double(adaptive_layer_band_size(nozzle, grid_nozzle, base_height)) * base_height;
+                double(adaptive_layer_band_size(config, nozzle, grid_nozzle, base_height)) * base_height;
             if (band_height + EPSILON < layer_height) {
                 sizing_height = base_height;
                 break;
@@ -726,6 +750,13 @@ static t_config_enum_names enum_names_from_keys_map(const t_config_enum_values &
     static t_config_enum_names s_keys_names_##NAME = enum_names_from_keys_map(s_keys_map_##NAME); \
     template<> const t_config_enum_values& ConfigOptionEnum<NAME>::get_enum_values() { return s_keys_map_##NAME; } \
     template<> const t_config_enum_names& ConfigOptionEnum<NAME>::get_enum_names() { return s_keys_names_##NAME; }
+
+static const t_config_enum_values s_keys_map_X2DAuxiliaryLayerRatio {
+    { "2", int(X2DAuxiliaryLayerRatio::Two) },
+    { "3", int(X2DAuxiliaryLayerRatio::Three) },
+    { "4", int(X2DAuxiliaryLayerRatio::Four) },
+};
+CONFIG_OPTION_ENUM_DEFINE_STATIC_MAPS(X2DAuxiliaryLayerRatio)
 
 static t_config_enum_values s_keys_map_PrinterTechnology {
     { "FFF",            ptFFF },
@@ -1728,6 +1759,19 @@ PrintConfigDef::PrintConfigDef()
     assign_printer_technology_to_unknown(this->options, ptFFF);
     this->init_sla_params();
     assign_printer_technology_to_unknown(this->options, ptSLA);
+
+    // Append the X2D option so the existing config serialization IDs keep their values.
+    ConfigOptionDef *def = this->add("x2d_auxiliary_layer_ratio", coEnum);
+    def->printer_technology = ptFFF;
+    def->label = L("X2D auxiliary layer ratio");
+    def->category = L("Quality");
+    def->tooltip = L("Number of 0.2 mm main-nozzle layers covered by one 0.4 mm auxiliary-nozzle layer where possible. "
+                     "The 0.4 mm nozzle supports layer heights up to 0.28 mm. "
+                     "The first layer and areas near layer boundaries can use different heights.");
+    def->enum_keys_map = &ConfigOptionEnum<X2DAuxiliaryLayerRatio>::get_enum_values();
+    def->enum_values = { "2", "3", "4" };
+    def->enum_labels = { L("2× (default)"), "3×", "4×" };
+    def->set_default_value(new ConfigOptionEnum<X2DAuxiliaryLayerRatio>(X2DAuxiliaryLayerRatio::Two));
 }
 
 void PrintConfigDef::init_common_params()

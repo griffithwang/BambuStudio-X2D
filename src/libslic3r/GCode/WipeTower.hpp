@@ -423,6 +423,7 @@ public:
     void set_multi_diameter_print(bool multi_diameter) { m_multi_diameter_print = multi_diameter; }
     void set_tower_grid_reference_nozzle(float nozzle_diameter) { m_tower_grid_reference_nozzle = nozzle_diameter; }
     void set_tower_grid_layer_height(float layer_height) { m_tower_grid_layer_height = layer_height; }
+    void set_x2d_auxiliary_layer_ratio(int ratio) { m_x2d_auxiliary_layer_ratio = ratio; }
     // Multi-diameter mode: feedrate factor and line widths come from the hardcoded per-diameter
     // defaults (multi_nozzle_prime_tower_*). Must be set before set_extruder().
     void set_per_nozzle_tower_params(bool per_nozzle) { m_per_nozzle_tower_params = per_nozzle; }
@@ -809,6 +810,7 @@ private:
     float m_tower_grid_nozzle_diameter = 0.f;
     float m_tower_grid_reference_nozzle = 0.f;
     float m_tower_grid_layer_height = 0.f;
+    int m_x2d_auxiliary_layer_ratio = 2;
 	float m_extrusion_flow = 0.038f; //0.029f;// Extrusion flow is derived from m_perimeter_width, layer height and filament diameter.
     std::unordered_map<int, std::pair<float,float>> m_block_infill_gap_width; // categories to infill_gap: toolchange gap, nozzlechange gap
 	// Extruder specific parameters.

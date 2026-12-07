@@ -6689,11 +6689,11 @@ void TreeSupport::pin_first_support_slab()
         m_print_config->initial_layer_print_height.value : m_object_config->layer_height.value;
 
     // 向上对齐对象层，避免低于设定首层；超出口径最大层高时再向下回退。只占一个对象层时无需固定。
-    const AdaptiveLayerHeightRange range = adaptive_layer_height_range(bed.nozzle_diameter);
+    const AdaptiveLayerHeightRange &range = bed.window;
     const std::vector<double> &zs = plan.layer_print_z;
     size_t top = std::min(size_t(std::lower_bound(zs.begin(), zs.end(), initial * bed.nozzle_diameter / preset_nozzle - EPSILON) - zs.begin()),
                           zs.size() - 1);
-    while (top > 0 && zs[top] > range.max_height + EPSILON)
+    while (top > 0 && (zs[top] > range.max_height + EPSILON || ! range.allows_layer_count(top + 1)))
         -- top;
     if (top == 0 || ! range.contains(zs[top]))
         return;

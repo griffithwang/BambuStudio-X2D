@@ -1271,12 +1271,13 @@ static void normalize_mm_segmentation_to_layer_bands(PrintObject &print_object,
     // this grid is the one compute_adaptive_merge_groups() decimates on. Both the reference diameter and the
     // base height must come from the sliced layer stack: the process preset's layer height is only the
     // authored value, which SlicingParameters may have subdivided to resolve a finer nozzle.
-    const double primary          = layer_grid_nozzle_diameter(print_object.print()->full_print_config());
+    const DynamicPrintConfig &full_config = print_object.print()->full_print_config();
+    const double primary          = layer_grid_nozzle_diameter(full_config);
     const double reference_nozzle = primary > EPSILON ? primary : min_nozzle;
     const double base_layer_height = print_object.slicing_parameters().layer_height;
-    const auto uses_merged_ladder = [reference_nozzle, base_layer_height](double diameter) {
+    const auto uses_merged_ladder = [&full_config, reference_nozzle, base_layer_height](double diameter) {
         return diameter > EPSILON &&
-               adaptive_layer_band_size(diameter, reference_nozzle, base_layer_height) >= 2;
+               adaptive_layer_band_size(full_config, diameter, reference_nozzle, base_layer_height) >= 2;
     };
     const bool has_merged_ladder = std::any_of(
         extruder_nozzles.begin(), extruder_nozzles.end(),
@@ -1339,7 +1340,7 @@ static void normalize_mm_segmentation_to_layer_bands(PrintObject &print_object,
         const double nozzle = extruder_nozzles[extruder_id];
         if (nozzle <= EPSILON)
             continue;
-        const size_t band_size = adaptive_layer_band_size(nozzle, reference_nozzle, base_layer_height);
+        const size_t band_size = adaptive_layer_band_size(full_config, nozzle, reference_nozzle, base_layer_height);
         if (band_size < 2) {
             // An unmerged nozzle anchors a real extrusion on every physical layer.
             for (size_t layer_idx = 0; layer_idx < layer_count; ++ layer_idx)
@@ -1347,7 +1348,7 @@ static void normalize_mm_segmentation_to_layer_bands(PrintObject &print_object,
                     original_segmentation[layer_idx][extruder_id];
             continue;
         }
-        const AdaptiveLayerHeightRange range = adaptive_layer_height_range(nozzle);
+        const AdaptiveLayerHeightRange range = adaptive_layer_merge_height_range(full_config, nozzle, reference_nozzle, base_layer_height);
         for (const AdaptiveLayerBand &band : build_painted_bands(band_size, range)) {
             AdaptiveLayerBand live;
             if (! pull_painted_band(band, extruder_id, range, live))
@@ -1374,10 +1375,10 @@ static void normalize_mm_segmentation_to_layer_bands(PrintObject &print_object,
         const double nozzle = extruder_nozzles[extruder_id];
         if (nozzle <= EPSILON)
             continue;
-        const size_t band_size = adaptive_layer_band_size(nozzle, reference_nozzle, base_layer_height);
+        const size_t band_size = adaptive_layer_band_size(full_config, nozzle, reference_nozzle, base_layer_height);
         if (band_size < 2)
             continue;
-        const AdaptiveLayerHeightRange range = adaptive_layer_height_range(nozzle);
+        const AdaptiveLayerHeightRange range = adaptive_layer_merge_height_range(full_config, nozzle, reference_nozzle, base_layer_height);
         const std::vector<AdaptiveLayerBand> bands = build_painted_bands(band_size, range);
         tbb::parallel_for(tbb::blocked_range<size_t>(0, bands.size()), [&](const tbb::blocked_range<size_t> &band_range) {
             for (size_t band_idx = band_range.begin(); band_idx < band_range.end(); ++ band_idx) {
@@ -1421,13 +1422,13 @@ static void normalize_mm_segmentation_to_layer_bands(PrintObject &print_object,
         const double nozzle = extruder_nozzles[extruder_id];
         if (nozzle <= EPSILON)
             continue;
-        const size_t band_size = adaptive_layer_band_size(nozzle, reference_nozzle, base_layer_height);
+        const size_t band_size = adaptive_layer_band_size(full_config, nozzle, reference_nozzle, base_layer_height);
         if (band_size < 2) {
             BOOST_LOG_TRIVIAL(debug) << "[mm_band] pass1 E" << extruder_id << " d=" << nozzle
                                      << " band_size=" << band_size << " -> prints every layer, untouched";
             continue;
         }
-        const AdaptiveLayerHeightRange range = adaptive_layer_height_range(nozzle);
+        const AdaptiveLayerHeightRange range = adaptive_layer_merge_height_range(full_config, nozzle, reference_nozzle, base_layer_height);
         const std::vector<AdaptiveLayerBand> bands = build_painted_bands(band_size, range);
         BOOST_LOG_TRIVIAL(debug) << "[mm_band] pass1 E" << extruder_id << " d=" << nozzle
                                  << " band_size=" << band_size << " bands=" << bands.size();
@@ -1563,13 +1564,13 @@ static void normalize_mm_segmentation_to_layer_bands(PrintObject &print_object,
     };
     std::vector<ExPolygons> base_claimed(layer_count);
     for (double diameter : base_nozzles) {
-        const size_t band_size = adaptive_layer_band_size(diameter, reference_nozzle, base_layer_height);
+        const size_t band_size = adaptive_layer_band_size(full_config, diameter, reference_nozzle, base_layer_height);
         if (band_size < 2) {
             BOOST_LOG_TRIVIAL(debug) << "[mm_band] pass2 base d=" << diameter << " band_size=" << band_size
                                      << " -> prints every layer, untouched";
             continue;
         }
-        const AdaptiveLayerHeightRange range = adaptive_layer_height_range(diameter);
+        const AdaptiveLayerHeightRange range = adaptive_layer_merge_height_range(full_config, diameter, reference_nozzle, base_layer_height);
         const std::vector<AdaptiveLayerBand> bands =
             build_adaptive_layer_bands(layer_heights, band_size, range, band_tops);
         BOOST_LOG_TRIVIAL(debug) << "[mm_band] pass2 base d=" << diameter << " band_size=" << band_size
@@ -1723,8 +1724,8 @@ static void normalize_mm_segmentation_to_layer_bands(PrintObject &print_object,
         };
         std::vector<Owner> owners;
         auto add_owner = [&](bool base, size_t extruder_id, double nozzle) {
-            const size_t band_size = adaptive_layer_band_size(nozzle, reference_nozzle, base_layer_height);
-            const AdaptiveLayerHeightRange range = adaptive_layer_height_range(nozzle);
+            const size_t band_size = adaptive_layer_band_size(full_config, nozzle, reference_nozzle, base_layer_height);
+            const AdaptiveLayerHeightRange range = adaptive_layer_merge_height_range(full_config, nozzle, reference_nozzle, base_layer_height);
             long long first_band_top = -1;
             if (band_size >= 2) {
                 const std::vector<AdaptiveLayerBand> bands = build_adaptive_layer_bands(layer_heights, band_size, range, band_tops);

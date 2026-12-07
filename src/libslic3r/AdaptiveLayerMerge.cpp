@@ -102,15 +102,46 @@ bool has_multiple_used_nozzle_diameters(const PrintConfig &print_config, const s
     return false;
 }
 
-size_t adaptive_layer_band_size(double nozzle_diameter, double min_nozzle_diameter, double base_layer_height)
+AdaptiveLayerHeightRange adaptive_layer_merge_height_range(double nozzle_diameter, double min_nozzle_diameter,
+                                                          double base_layer_height, int x2d_auxiliary_ratio)
+{
+    AdaptiveLayerHeightRange range = adaptive_layer_height_range(nozzle_diameter);
+    if (x2d_auxiliary_ratio > 2 && base_layer_height > EPSILON &&
+        std::abs(nozzle_diameter - 0.4) <= EPSILON && std::abs(min_nozzle_diameter - 0.2) <= EPSILON) {
+        range.max_layer_count = size_t(x2d_auxiliary_ratio);
+        range.max_height = std::min(range.max_height, x2d_auxiliary_ratio * base_layer_height);
+    }
+    return range;
+}
+
+AdaptiveLayerHeightRange adaptive_layer_merge_height_range(const ConfigBase &config, double nozzle_diameter,
+                                                          double min_nozzle_diameter, double base_layer_height)
+{
+    return adaptive_layer_merge_height_range(nozzle_diameter, min_nozzle_diameter, base_layer_height,
+                                              x2d_auxiliary_layer_ratio(config));
+}
+
+size_t adaptive_layer_band_size(const ConfigBase &config, double nozzle_diameter, double min_nozzle_diameter,
+                                double base_layer_height)
+{
+    return adaptive_layer_band_size(nozzle_diameter, min_nozzle_diameter, base_layer_height,
+                                    x2d_auxiliary_layer_ratio(config));
+}
+
+size_t adaptive_layer_band_size(double nozzle_diameter, double min_nozzle_diameter, double base_layer_height,
+                                int x2d_auxiliary_ratio)
 {
     if (nozzle_diameter <= EPSILON || min_nozzle_diameter <= EPSILON || base_layer_height <= EPSILON)
         return 1;
 
-    const AdaptiveLayerHeightRange range = adaptive_layer_height_range(nozzle_diameter);
+    const AdaptiveLayerHeightRange range =
+        adaptive_layer_merge_height_range(nozzle_diameter, min_nozzle_diameter, base_layer_height, x2d_auxiliary_ratio);
+    if (range.max_height + EPSILON < range.min_height)
+        return 1;
     // The layer stack is sliced for the smallest nozzle, so the diameter ratio is the number of layers a
     // larger nozzle covers with one extrusion.
-    size_t size = size_t(std::max(1., std::floor(nozzle_diameter / min_nozzle_diameter + 0.5)));
+    size_t size = range.max_layer_count != 0 ? range.max_layer_count :
+        size_t(std::max(1., std::floor(nozzle_diameter / min_nozzle_diameter + 0.5)));
     // A base layer height chosen well below what the smallest nozzle needs leaves the ratio too thin to
     // extrude, so the band grows until the nozzle can lay it down in one go.
     while (double(size) * base_layer_height + EPSILON < range.min_height)
@@ -146,7 +177,7 @@ static bool cover_span_with_bands(
         double height = 0.;
         for (size_t begin = end; begin-- > 0;) {
             height += layer_heights[bottom_idx + begin];
-            if (height > height_range.max_height + EPSILON)
+            if (height > height_range.max_height + EPSILON || ! height_range.allows_layer_count(end - begin))
                 break;
             if (cost[begin] == unreachable || ! height_range.contains(height))
                 continue;
@@ -200,7 +231,7 @@ static bool cover_span_from_base(
         double height = 0.;
         for (size_t end = begin + 1; end <= layer_count; ++ end) {
             height += layer_heights[bottom_idx + end - 1];
-            if (height > height_range.max_height + EPSILON)
+            if (height > height_range.max_height + EPSILON || ! height_range.allows_layer_count(end - begin))
                 break;
             if (cost[end] == unreachable || ! height_range.contains(height))
                 continue;
@@ -339,7 +370,7 @@ bool split_adaptive_layer_span(
         double height = 0.;
         for (size_t begin = end; begin-- > 0;) {
             height += layer_heights[bottom_idx + begin];
-            if (height > height_range.max_height + EPSILON)
+            if (height > height_range.max_height + EPSILON || ! height_range.allows_layer_count(end - begin))
                 break;
             if (cost[begin] == unreachable || ! height_range.contains(height))
                 continue;
