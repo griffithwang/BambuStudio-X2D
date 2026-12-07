@@ -1,5 +1,17 @@
 ![image](https://user-images.githubusercontent.com/106916061/179006347-497d24c0-9bd6-45b7-8c49-d5cc8ecfe5d7.png)
 # BambuStudio
+
+## X2D 混合喷嘴口径（Windows x64）
+
+这个分支基于 Bambu Studio 2.9.2.62，为 X2D 启用 Studio 原生的多口径界面。解压 [X2D 版本](https://github.com/griffithwang/BambuStudio-X2D/releases) 后运行其中的 `bambu-studio.exe`，在「准备」页选择 Bambu Lab X2D。
+
+1. 点击喷嘴卡片上方的「单口径模式」，切换到「多口径模式」。
+2. 点击主、辅助喷嘴卡片各自的编辑图标，设置实际安装的直径。对于主 0.2 mm、辅 0.4 mm 的组合，在项目耗材列表中将 PLA 右侧的口径设为 0.2，将 PETG 设为 0.4。
+3. 将模型分配给 PLA。在工艺的「支撑」页启用支撑，将支撑主体和支撑接触面都指定为 PETG。切片后在预览的「耗材分组」中核对主、辅分配。
+4. 保存为可编辑的 3MF 工程可保留喷嘴和耗材设置。调换喷嘴后，同时更新喷嘴卡片和两种耗材的口径，再重新切片。
+
+打印前在设备端确认实际喷嘴和供料路径。此分支复用 Studio 原有的设备匹配和发送流程，固件对混合口径任务的接受情况还需实机确认。
+
 Bambu Studio is a cutting-edge, feature-rich slicing software.  
 It contains project-based workflows, systematically optimized slicing algorithms, and an easy-to-use graphic interface, bringing users an incredibly smooth printing experience.
 
