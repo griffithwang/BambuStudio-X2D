@@ -15,6 +15,7 @@
 #include "MsgDialog.hpp"
 #include "Plater.hpp"
 #include "libslic3r/LocalesUtils.hpp"
+#include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/Utils.hpp"
 #include "slic3r/GUI/DeviceCore/DevManager.h"
 #include "slic3r/GUI/DeviceCore/DevExtruderSystem.h"
@@ -25,6 +26,29 @@
 #include "libslic3r/Log.hpp"
 
 namespace Slic3r { namespace GUI {
+
+DynamicPrintConfig x2d_layer_height_ui_config()
+{
+    DynamicPrintConfig config;
+    const PresetBundle *bundle = wxGetApp().preset_bundle;
+    if (bundle == nullptr || !multi_nozzle_diameter_mode_enabled(bundle->project_config))
+        return config;
+
+    const DynamicPrintConfig &printer = bundle->printers.get_edited_preset().config;
+    const auto *model = printer.option<ConfigOptionString>("printer_model");
+    if (model == nullptr || model->value != "Bambu Lab X2D")
+        return config;
+
+    config.apply_only(printer, {"printer_model", "printer_variant", "nozzle_diameter", "handle_hotend_as_extruder"});
+    config.apply_only(bundle->project_config, {"multi_nozzle_diameter_mode", "extruder_nozzle_count",
+                                             "extruder_nozzle_diameter", "extruder_nozzle_slot"});
+    if (bundle->nozzle_inventory.extruder_count() > 0) {
+        bundle->nozzle_inventory.export_to(config);
+        apply_installed_extruder_nozzle_diameters(config);
+    }
+    config.apply_only(bundle->prints.get_edited_preset().config, {"x2d_auxiliary_layer_ratio"});
+    return config;
+}
 
 std::string get_diameter_string(float diameter)
 {

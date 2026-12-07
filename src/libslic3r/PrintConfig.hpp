@@ -2270,6 +2270,12 @@ bool multi_nozzle_diameter_mode_enabled(const ConfigOptionResolver &config);
 bool is_x2d_auxiliary_layer_ratio_available(const ConfigBase &config);
 int x2d_auxiliary_layer_ratio(const ConfigBase &config);
 
+// The main nozzle's configured physical diameter in X2D mixed mode, or zero when unavailable.
+double x2d_main_nozzle_diameter(const ConfigBase &config);
+// Convert a canonical, stored process layer height to its regular X2D main-nozzle height for editing.
+// Divide by the same scale to store an edited physical height. Other printers and modes use a scale of one.
+double x2d_main_layer_height_scale(const ConfigBase &config);
+
 // printer_variant of the system printer multi-diameter mode slices against.
 inline constexpr const char *canonical_multi_nozzle_printer_variant() { return "0.4"; }
 

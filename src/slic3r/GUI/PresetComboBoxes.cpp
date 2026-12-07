@@ -1,4 +1,5 @@
 #include "PresetComboBoxes.hpp"
+#include "ExtruderHelpers.hpp"
 #include "libslic3r/Utils.hpp"
 #include "libslic3r/LocalesUtils.hpp"
 
@@ -141,6 +142,13 @@ static std::string multi_nozzle_process_preset_name(const Preset& preset)
         return preset.name;
     std::string quality = preset.name.substr(0, at_pos);
     boost::algorithm::trim(quality);
+    const double scale = x2d_main_layer_height_scale(x2d_layer_height_ui_config());
+    if (std::abs(scale - 1.) > EPSILON) {
+        const size_t unit = quality.find("mm");
+        const auto *height = preset.config.option<ConfigOptionFloat>("layer_height");
+        if (height != nullptr && unit != std::string::npos && numeric_text(quality.substr(0, unit)))
+            quality.replace(0, unit, float_to_string_decimal_point(height->value * scale));
+    }
     return quality.empty() ? preset.name : "Multi-diameter " + quality;
 }
 

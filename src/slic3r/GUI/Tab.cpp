@@ -1,6 +1,7 @@
 // #include "libslic3r/GCodeSender.hpp"
 //#include "slic3r/Utils/Serial.hpp"
 #include "Tab.hpp"
+#include "ExtruderHelpers.hpp"
 #include "SupportComboAdvisor.hpp"
 #include "PresetHints.hpp"
 #include "Widgets/NozzleVariantSwitcher.hpp"
@@ -1787,6 +1788,9 @@ void Tab::update_toggled_lines()
     if (!m_active_page)
         return;
     toggle_options();
+    for (const auto &group : m_active_page->m_optgroups)
+        if (group->uses_x2d_physical_layer_heights())
+            group->reload_config();
     m_active_page->update_visibility(m_mode, true);
     m_page_view->GetParent()->Layout();
 }
@@ -3104,6 +3108,7 @@ void TabPrint::build()
             group->append_line(line);
         };
         auto optgroup = page->new_optgroup(L("Layer height"), L"param_layer_height");
+        optgroup->use_x2d_physical_layer_heights();
         append_nozzle_scaled_option(optgroup, "layer_height", "layer-height");
         append_nozzle_scaled_option(optgroup, "initial_layer_print_height", "layer-height");
         if (m_type == Preset::TYPE_PRINT)
@@ -3564,8 +3569,19 @@ void TabPrint::toggle_options()
     }
 
     m_config_manipulation.toggle_print_fff_options(m_config, int(intptr_t(m_variant_switch->GetClientData())), m_type < Preset::TYPE_COUNT);
-    if (Line *line = m_active_page->get_line("x2d_auxiliary_layer_ratio"))
-        line->toggle_visible = is_x2d_auxiliary_layer_ratio_available(m_preset_bundle->full_config());
+    Line *layer_height_line = m_active_page->get_line("layer_height");
+    Line *initial_height_line = m_active_page->get_line("initial_layer_print_height");
+    Line *ratio_line = m_active_page->get_line("x2d_auxiliary_layer_ratio");
+    if (layer_height_line || initial_height_line || ratio_line) {
+        const auto config = x2d_layer_height_ui_config();
+        const bool x2d = x2d_main_nozzle_diameter(config) > EPSILON;
+        if (layer_height_line)
+            layer_height_line->label = x2d ? _L("Main nozzle layer height") : _L("Layer height");
+        if (initial_height_line)
+            initial_height_line->label = x2d ? _L("Main nozzle initial layer height") : _L("Initial layer height");
+        if (ratio_line)
+            ratio_line->toggle_visible = is_x2d_auxiliary_layer_ratio_available(config);
+    }
     toggle_project_support_z_distance_lines();
 
     Field *field = m_active_page->get_field("support_style");
@@ -3729,6 +3745,7 @@ void TabPrintModel::build()
 
     auto page = add_options_page(L("Frequent"), "empty");
         auto optgroup = page->new_optgroup("");
+            optgroup->use_x2d_physical_layer_heights();
             optgroup->append_single_option_line("layer_height");
             optgroup->append_single_option_line("sparse_infill_density");
             append_multi_nozzle_auto_line(optgroup, "wall_loops", "wall-generator");

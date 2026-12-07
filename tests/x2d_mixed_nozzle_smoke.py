@@ -36,7 +36,7 @@ def resolve_filament(directory, name):
     return merged | preset
 
 
-def update_project(path, diameters, ratio, layer_height, auxiliary_only):
+def update_project(path, diameters, ratio, layer_height, auxiliary_only, raft_layers):
     diameter_strings = [str(diameter) for diameter in diameters]
     with ZipFile(FIXTURE) as source, ZipFile(path, "w", ZIP_DEFLATED) as project:
         for name in source.namelist():
@@ -55,6 +55,8 @@ def update_project(path, diameters, ratio, layer_height, auxiliary_only):
                     settings[AUXILIARY_LAYER_RATIO] = str(ratio)
                 if auxiliary_only:
                     settings.update(enable_support="0", enable_prime_tower="0")
+                if raft_layers:
+                    settings.update(raft_layers=str(raft_layers), initial_layer_print_height="0.20")
                 data = json.dumps(settings).encode()
             elif auxiliary_only and name == MODEL_SETTINGS:
                 model = ET.fromstring(data)
@@ -63,18 +65,23 @@ def update_project(path, diameters, ratio, layer_height, auxiliary_only):
             project.writestr(name, data)
 
 
-def check_gcode(payload, temperatures=None):
+def check_gcode(payload, temperatures=None, raft_layers=0):
     active_material = None
     feature = ""
     height = None
+    print_z = None
     extrusion = {role: set() for role in FEATURES}
     heights = {role: Counter() for role in FEATURES}
     reheat = set()
+    raft_heights = set()
+    model_started = False
     for line in payload.decode().splitlines():
         if line.startswith("; FEATURE: "):
             feature = line.removeprefix("; FEATURE: ").strip()
         if line.startswith("; LAYER_HEIGHT: "):
             height = round(float(line.removeprefix("; LAYER_HEIGHT: ")), 4)
+        if line.startswith("; Z_HEIGHT: "):
+            print_z = float(line.removeprefix("; Z_HEIGHT: "))
         command = line.partition(";")[0].strip()
         tool = TOOL.fullmatch(command)
         if tool:
@@ -89,16 +96,27 @@ def check_gcode(payload, temperatures=None):
                 extrusion[feature].add(active_material)
                 require(height is not None, f"Missing extrusion height in {feature}")
                 heights[feature][height] += 1
+                if raft_layers and not model_started:
+                    if feature == "Outer wall":
+                        model_started = True
+                    elif feature in ("Support", "Support interface"):
+                        require(print_z is not None, f"Missing raft height coordinate in {feature}")
+                        raft_heights.add((print_z, height))
 
     if temperatures is not None:
         for feature, material in FEATURES.items():
             require(extrusion[feature] == {material}, f"Incorrect filament in {feature}: {extrusion[feature]}")
         require(reheat == {(1, temperatures[0]), (0, temperatures[1])},
                 f"Unexpected X2D main/auxiliary reheating: {sorted(reheat)}")
+    if raft_layers:
+        require(len({z for z, _ in raft_heights}) >= raft_layers,
+                f"Missing printed auxiliary raft layers: {sorted(raft_heights)}")
+        require(all(0 < height <= 0.28 for _, height in raft_heights),
+                f"Auxiliary raft exceeded the 0.28 mm thickness limit: {sorted(raft_heights)}")
     return heights
 
 
-def check_package(path, diameters, temperatures, ratio=None):
+def check_package(path, diameters, temperatures, ratio=None, raft_layers=0):
     with ZipFile(path) as package:
         settings = json.loads(package.read(PROJECT_SETTINGS))
         plate = ET.fromstring(package.read("Metadata/slice_info.config")).find("plate")
@@ -135,13 +153,14 @@ def check_package(path, diameters, temperatures, ratio=None):
         require(float(nozzle.get("nozzle_diameter")) == diameter, f"Wrong extruder {extruder} diameter")
         require(filament.get("group_id") == nozzle.get("id"), f"{material} routed to wrong nozzle")
 
-    return check_gcode(payload, temperatures)
+    return check_gcode(payload, temperatures, raft_layers)
 
 
-def run_case(exe, directory, diameters, *, ratio=None, layer_height=0.10, auxiliary_only=False, extra_args=()):
+def run_case(exe, directory, diameters, *, ratio=None, layer_height=0.10, auxiliary_only=False, raft_layers=0,
+             extra_args=()):
     directory.mkdir(parents=True, exist_ok=True)
     project = directory / "support.3mf"
-    update_project(project, diameters, ratio, layer_height, auxiliary_only)
+    update_project(project, diameters, ratio, layer_height, auxiliary_only, raft_layers)
     profiles = exe.parent / "resources" / "profiles" / "BBL" / "filament"
     filament_paths = []
     temperatures = []
@@ -200,6 +219,17 @@ def check_out_of_range(exe, directory):
     print(f"{directory.name}: out-of-range auxiliary height correctly rejected")
 
 
+def check_raft(exe, directory):
+    diameters = [0.2, 0.4]
+    code, detail, output, temperatures = run_case(
+        exe, directory, diameters, ratio=4, layer_height=0.14, raft_layers=5
+    )
+    require(code == 0 and detail["return_code"] == 0 and output.is_file(),
+            f"Raft slice failed ({code}): {detail.get('error_string')}")
+    check_package(output, diameters, temperatures, ratio=4, raft_layers=5)
+    print(f"{directory.name}: PETG raft printed at or below the 0.28 mm auxiliary limit")
+
+
 def check_auxiliary_only(exe, directory, ratio=None):
     code, detail, output, _ = run_case(
         exe, directory, [0.2, 0.4], ratio=ratio, layer_height=0.16, auxiliary_only=True
@@ -232,8 +262,10 @@ def main():
         check_success(exe, root / "X2D-0.2-0.4-2x", [0.2, 0.4], 0.05, 0.10, ratio=2)
         check_success(exe, root / "X2D-0.2-0.4-3x", [0.2, 0.4], 0.08, 0.24, ratio=3, layer_height=0.16)
         check_success(exe, root / "X2D-0.2-0.4-4x", [0.2, 0.4], 0.06, 0.24, ratio=4, layer_height=0.12)
+        check_success(exe, root / "X2D-0.2-0.4-4x-at-limit", [0.2, 0.4], 0.07, 0.28, ratio=4, layer_height=0.14)
         check_success(exe, root / "X2D-0.4-0.2-4x-ignored", [0.4, 0.2], 0.10, 0.05, ratio=4)
         check_auxiliary_only(exe, root / "X2D-auxiliary-only-4x-ignored", ratio=4)
+        check_raft(exe, root / "X2D-0.2-0.4-4x-raft")
         check_out_of_range(exe, root / "X2D-0.2-0.4-4x-too-tall")
 
 

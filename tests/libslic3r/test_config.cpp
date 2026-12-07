@@ -13,6 +13,33 @@
 
 using namespace Slic3r;
 
+TEST_CASE("X2D mixed layer-height display preserves the stored process height", "[Config][MultiDiameter]")
+{
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    config.option<ConfigOptionString>("printer_model", true)->value = "Bambu Lab X2D";
+    config.option<ConfigOptionString>("printer_variant", true)->value = "0.4";
+    config.option<ConfigOptionBool>("multi_nozzle_diameter_mode", true)->value = true;
+    config.option<ConfigOptionInts>("extruder_nozzle_count", true)->values = { 1, 1 };
+    config.option<ConfigOptionFloats>("extruder_nozzle_diameter", true)->values = { 0.2, 0.4 };
+
+    const double scale = x2d_main_layer_height_scale(config);
+    CHECK(0.16 * scale == Approx(0.08)); // A saved 0.16 mm preset appears as 0.08 mm on the main nozzle.
+    const double stored_height = 0.08 / scale;
+    CHECK(stored_height == Approx(0.16));
+    CHECK(stored_height / layer_grid_subdivision(config) == Approx(0.08));
+
+    config.option<ConfigOptionFloats>("extruder_nozzle_diameter")->values = { 0.4, 0.2 };
+    CHECK(x2d_main_layer_height_scale(config) == Approx(1.0));
+
+    config.option<ConfigOptionFloats>("extruder_nozzle_diameter")->values = { 0.2, 0.4 };
+    config.option<ConfigOptionString>("printer_model")->value = "Bambu Lab H2D";
+    CHECK(x2d_main_layer_height_scale(config) == Approx(1.0));
+
+    config.option<ConfigOptionString>("printer_model")->value = "Bambu Lab X2D";
+    config.option<ConfigOptionBool>("multi_nozzle_diameter_mode")->value = false;
+    CHECK(x2d_main_layer_height_scale(config) == Approx(1.0));
+}
+
 TEST_CASE("Single-diameter direct layering keeps physical nozzle height limits", "[Config][MultiDiameter]")
 {
     SlicingParameters params;

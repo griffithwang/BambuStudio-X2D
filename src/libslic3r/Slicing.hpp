@@ -45,7 +45,8 @@ struct SlicingParameters
         int                      layer_grid_multiplier = 1,
         double                   single_diameter_layering_nozzle = 0.,
         int                      raft_filament_id = 0,
-        double                   preset_nozzle_diameter = 0.);
+        double                   preset_nozzle_diameter = 0.,
+        int                      x2d_auxiliary_ratio = 2);
 
     // Has any raft layers?
     bool        has_raft() const { return raft_layers() > 0; }

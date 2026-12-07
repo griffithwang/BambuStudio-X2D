@@ -4001,7 +4001,7 @@ SlicingParameters PrintObject::compute_slicing_parameters(double single_diameter
     return SlicingParameters::create_from_config(
         this->print()->config(), m_config, this->model_object()->bounding_box().max.z(), this->object_extruders(),
         subdivision, multiplier, single_diameter_layering_nozzle,
-        automatic_raft_filament(*this), primary_nozzle_diameter(full_config));
+        automatic_raft_filament(*this), primary_nozzle_diameter(full_config), x2d_auxiliary_layer_ratio(full_config));
 }
 
 SlicingParameters PrintObject::slicing_parameters(const DynamicPrintConfig& full_config, const ModelObject& model_object, float object_max_z, std::vector<int> variant_index)

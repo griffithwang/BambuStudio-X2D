@@ -71,6 +71,9 @@ struct NozzleConfig
  */
 wxString format_nozzle_spec(const NozzleConfig &cfg);
 
+// Minimal current context for the X2D physical-layer-height controls and their per-nozzle preview.
+DynamicPrintConfig x2d_layer_height_ui_config();
+
 /**
  * \brief Whether a project filament slot points at a nozzle of this diameter and flow, in multi-diameter mode
  *

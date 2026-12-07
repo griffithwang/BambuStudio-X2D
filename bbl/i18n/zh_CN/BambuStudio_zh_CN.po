@@ -532,6 +532,12 @@ msgstr "mm"
 msgid "Layer height"
 msgstr "层高"
 
+msgid "Main nozzle layer height"
+msgstr "主喷嘴层高"
+
+msgid "Main nozzle initial layer height"
+msgstr "主喷嘴首层层高"
+
 msgid "Slicing height for each layer. Smaller layer height means more accurate and more printing time"
 msgstr "每一层的切片高度。越小的层高意味着更高的精度和更长的打印时间。"
 

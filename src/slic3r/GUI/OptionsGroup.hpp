@@ -354,6 +354,8 @@ public:
     void        msw_rescale();
     void        sys_color_changed();
     void        refresh();
+    void        use_x2d_physical_layer_heights() { m_use_x2d_physical_layer_heights = true; }
+    bool        uses_x2d_physical_layer_heights() const { return m_use_x2d_physical_layer_heights; }
 	boost::any	config_value(const std::string& opt_key, int opt_index, bool deserialize);
 	// return option value from config
 	boost::any	get_config_value(const DynamicPrintConfig& config, const std::string& opt_key, int opt_index = -1);
@@ -378,6 +380,9 @@ protected:
 	t_opt_map					m_opt_map;
     wxString                    m_config_category;
     int                         m_config_type;
+    bool                        m_use_x2d_physical_layer_heights = false;
+
+    double                      layer_height_display_scale(const std::string &opt_key) const;
 
     // Change an option on m_config, possibly call ModelConfig::touch().
 	void 	change_opt_value(const t_config_option_key& opt_key, const boost::any& value, int opt_index = 0);

@@ -461,6 +461,24 @@ int x2d_auxiliary_layer_ratio(const ConfigBase &config)
     }
 }
 
+double x2d_main_nozzle_diameter(const ConfigBase &config)
+{
+    if (! multi_nozzle_diameter_mode_enabled(config) || printer_model_of(config) != "Bambu Lab X2D")
+        return 0.;
+    const auto *diameters = configured_nozzle_diameters(config);
+    return diameters != nullptr && diameters->size() == 2 ? diameters->front() : 0.;
+}
+
+double x2d_main_layer_height_scale(const ConfigBase &config)
+{
+    const double main_nozzle = x2d_main_nozzle_diameter(config);
+    if (main_nozzle <= EPSILON)
+        return 1.;
+    const double grid_nozzle = layer_grid_nozzle_diameter(config);
+    const double stored_height_nozzle = grid_nozzle * layer_grid_subdivision(config);
+    return stored_height_nozzle > EPSILON ? main_nozzle / stored_height_nozzle : 1.;
+}
+
 bool has_multiple_configured_nozzle_diameters(const ConfigBase &config)
 {
     if (! multi_nozzle_diameter_mode_enabled(config))

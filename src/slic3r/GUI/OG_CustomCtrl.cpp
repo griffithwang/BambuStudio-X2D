@@ -1,10 +1,12 @@
 #include "OG_CustomCtrl.hpp"
+#include "ExtruderHelpers.hpp"
 #include "OptionsGroup.hpp"
 #include "ParamTooltip.hpp"
 #include "Plater.hpp"
 #include "GUI_App.hpp"
 #include "MsgDialog.hpp"
 #include "libslic3r/AppConfig.hpp"
+#include "libslic3r/AdaptiveLayerMerge.hpp"
 #include "libslic3r/Flow.hpp"
 #include "libslic3r/PresetBundle.hpp"
 
@@ -84,6 +86,7 @@ void OG_CustomCtrl::refresh_nozzle_mirror_context()
     m_nozzle_mirror_enabled = false;
     m_primary_nozzle_diameter = 0.0;
     m_nozzle_diameters.clear();
+    m_x2d_layer_height_diameters.clear();
 
     const bool has_mirror_lines = std::any_of(ctrl_lines.begin(), ctrl_lines.end(), [](const CtrlLine& line) {
         return line.og_line.nozzle_diameter_mirror;
@@ -99,6 +102,15 @@ void OG_CustomCtrl::refresh_nozzle_mirror_context()
         m_nozzle_mirror_enabled = m_primary_nozzle_diameter > EPSILON;
         if (!m_nozzle_mirror_enabled)
             m_nozzle_diameters.clear();
+        const auto *config_group = dynamic_cast<const ConfigOptionsGroup *>(opt_group);
+        if (config_group != nullptr && config_group->uses_x2d_physical_layer_heights()) {
+            m_x2d_layer_height_config = x2d_layer_height_ui_config();
+            const auto *diameters = m_x2d_layer_height_config.option<ConfigOptionFloats>("extruder_nozzle_diameter");
+            if (x2d_main_nozzle_diameter(m_x2d_layer_height_config) > EPSILON &&
+                diameters != nullptr && diameters->size() == 2 &&
+                diameters->values.back() > EPSILON)
+                m_x2d_layer_height_diameters = diameters->values;
+        }
     }
 
     for (CtrlLine& line : ctrl_lines)
@@ -401,12 +413,14 @@ void OG_CustomCtrl::OnPaint(wxPaintEvent&)
     const bool had_mirror_enabled = m_nozzle_mirror_enabled;
     const double old_primary_diameter = m_primary_nozzle_diameter;
     const std::vector<double> old_diameters = m_nozzle_diameters;
+    const std::vector<double> old_x2d_layer_height_diameters = m_x2d_layer_height_diameters;
     refresh_nozzle_mirror_context();
     if (!m_nozzle_mirror_refresh_pending &&
         (had_multi_nozzle_mode != m_multi_nozzle_mode_enabled ||
          had_mirror_enabled != m_nozzle_mirror_enabled ||
          std::abs(old_primary_diameter - m_primary_nozzle_diameter) > EPSILON ||
-         old_diameters != m_nozzle_diameters)) {
+         old_diameters != m_nozzle_diameters ||
+         old_x2d_layer_height_diameters != m_x2d_layer_height_diameters)) {
         m_nozzle_mirror_refresh_pending = true;
         CallAfter([this]() {
             m_nozzle_mirror_refresh_pending = false;
@@ -837,7 +851,7 @@ void OG_CustomCtrl::refresh_nozzle_mirror_values(const t_config_option_key& opt_
     if (!has_mirror_lines)
         return;
 
-    if (!opt_id.empty()) {
+    if (!opt_id.empty() && opt_id != "x2d_auxiliary_layer_ratio") {
         const auto it = std::find_if(ctrl_lines.begin(), ctrl_lines.end(), [&opt_id](const CtrlLine& line) {
             const auto& options = line.og_line.get_options();
             return line.og_line.nozzle_diameter_mirror && !options.empty() && options.front().opt_id == opt_id;
@@ -914,9 +928,20 @@ void OG_CustomCtrl::CtrlLine::update_nozzle_mirror_height()
         nozzle_mirror_expanded = false;
     height = base_height;
     if (available && nozzle_mirror_expanded)
-        height += base_height * wxCoord(ctrl->m_nozzle_diameters.size());
+        height += base_height * wxCoord(mirror_diameters().size());
     if (!available)
         rect_nozzle_mirror = wxRect();
+}
+
+const std::vector<double>& OG_CustomCtrl::CtrlLine::mirror_diameters() const
+{
+    const auto &options = og_line.get_options();
+    if (!ctrl->m_x2d_layer_height_diameters.empty() && !options.empty()) {
+        const std::string &opt_key = options.front().opt.opt_key;
+        if (opt_key == "layer_height" || opt_key == "initial_layer_print_height")
+            return ctrl->m_x2d_layer_height_diameters;
+    }
+    return ctrl->m_nozzle_diameters;
 }
 
 void OG_CustomCtrl::CtrlLine::correct_items_positions()
@@ -1228,23 +1253,20 @@ void OG_CustomCtrl::CtrlLine::render_nozzle_mirrors(wxDC& dc, wxCoord h_pos, wxC
         return;
     }
 
-    double authored = 0.0;
-    try {
-        const wxString authored_text = boost::any_cast<wxString>(config_group->config_value(opt_key, -1, false));
-        if (!authored_text.ToDouble(&authored)) {
-            dc.SetBrush(old_brush);
-            dc.SetPen(old_pen);
-            return;
-        }
-    } catch (const boost::bad_any_cast&) {
-        BOOST_LOG_TRIVIAL(warning) << current_exception_message();
+    const auto *stored_value = config->option<ConfigOptionFloat>(opt_key);
+    if (stored_value == nullptr) {
         dc.SetBrush(old_brush);
         dc.SetPen(old_pen);
         return;
     }
+    const double authored = stored_value->value;
 
     const bool is_line_width = opt_key == "line_width" ||
         opt_key.size() > 11 && opt_key.compare(opt_key.size() - 11, 11, "_line_width") == 0;
+    const auto &diameters = mirror_diameters();
+    const bool x2d_physical_height = &diameters == &ctrl->m_x2d_layer_height_diameters;
+    const DynamicPrintConfig &x2d_config = ctrl->m_x2d_layer_height_config;
+    const double base_height_for_x2d = x2d_physical_height ? authored / double(layer_grid_subdivision(x2d_config)) : 0.;
     const wxWindow* parent_window = field->getWindow();
     const wxSize box_size = parent_window->GetSize();
     const int box_x = parent_window->GetPosition().x;
@@ -1268,11 +1290,14 @@ void OG_CustomCtrl::CtrlLine::render_nozzle_mirrors(wxDC& dc, wxCoord h_pos, wxC
     // TextInput paints sidetext with its own font (Body_12), not the value font (Body_14).
     const wxFont unit_font = parent_window->GetFont();
     const wxString unit_text = _(og_line.get_options().front().opt.sidetext);
-    for (size_t i = 0; i < ctrl->m_nozzle_diameters.size(); ++i) {
+    for (size_t i = 0; i < diameters.size(); ++i) {
         dc.SetFont(ctrl->m_font);
-        const double diameter = ctrl->m_nozzle_diameters[i];
+        const double diameter = diameters[i];
         const int row_y = v_pos + base_height * wxCoord(i + 1);
-        const wxString diameter_label = from_u8(format_diameter_to_str(diameter)) + "mm " + _L("nozzle");
+        const wxString diameter_text = from_u8(format_diameter_to_str(diameter)) + " mm";
+        const wxString diameter_label = x2d_physical_height
+            ? (i == 0 ? _L("Main nozzle") : _L("Auxiliary nozzle")) + " (" + diameter_text + ")"
+            : diameter_text + " " + _L("nozzle");
         const wxSize label_size = dc.GetTextExtent(diameter_label);
         const int label_x = h_pos + lround(1.5 * ctrl->m_em_unit);
         const int label_y = row_y + (base_height - label_size.y) / 2;
@@ -1286,15 +1311,31 @@ void OG_CustomCtrl::CtrlLine::render_nozzle_mirrors(wxDC& dc, wxCoord h_pos, wxC
         dc.DrawRoundedRectangle(box_x, box_y, box_size.x, box_size.y, 3);
         rects_nozzle_mirror_values.emplace_back(box_x, box_y, box_size.x, box_size.y);
 
-        const double value = is_line_width ?
-            Flow::resolve_extrusion_width_for_nozzle(
+        double value = authored * diameter / ctrl->m_primary_nozzle_diameter;
+        bool outside_nozzle_limits = false;
+        if (is_line_width)
+            value = Flow::resolve_extrusion_width_for_nozzle(
                 opt_key, *config, float(ctrl->m_primary_nozzle_diameter), float(diameter),
-                ctrl->m_multi_nozzle_mode_enabled) :
-            authored * diameter / ctrl->m_primary_nozzle_diameter;
+                ctrl->m_multi_nozzle_mode_enabled);
+        else if (x2d_physical_height && i == 0)
+            value = authored * x2d_main_layer_height_scale(x2d_config);
+        else if (x2d_physical_height && opt_key == "layer_height") {
+            const double grid_nozzle = layer_grid_nozzle_diameter(x2d_config);
+            const int ratio = x2d_auxiliary_layer_ratio(x2d_config);
+            if (ratio > 2) {
+                value = base_height_for_x2d * ratio;
+                const auto range = adaptive_layer_height_range(diameter);
+                outside_nozzle_limits = value < range.min_height - EPSILON || value > range.max_height + EPSILON;
+            } else
+                value = base_height_for_x2d * adaptive_layer_band_size(diameter, grid_nozzle, base_height_for_x2d);
+        }
         const wxString value_text = double_to_string(value);
         const wxSize value_size = dc.GetTextExtent(value_text);
+        if (outside_nozzle_limits)
+            dc.SetTextForeground(StateColor::darkModeColorFor(ThemeColor::Danger));
         dc.DrawText(value_text, box_x + text_pos.x + text_margin_x,
                     box_y + text_pos.y + (text_size.y - value_size.y) / 2);
+        dc.SetTextForeground(text_color);
 
         dc.SetFont(unit_font);
         const wxSize unit_size = dc.GetTextExtent(unit_text);

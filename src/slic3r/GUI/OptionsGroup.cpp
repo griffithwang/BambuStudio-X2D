@@ -1,5 +1,6 @@
 #include "OptionsGroup.hpp"
 #include "ConfigExceptions.hpp"
+#include "ExtruderHelpers.hpp"
 #include "Plater.hpp"
 #include "GUI_App.hpp"
 #include "MainFrame.hpp"
@@ -656,6 +657,7 @@ Option ConfigOptionsGroup::get_option(const std::string& opt_key, int opt_index 
 
 void ConfigOptionsGroup::on_change_OG(const t_config_option_key& opt_id, const boost::any& value)
 {
+    boost::any stored_value = value;
 	if (!m_opt_map.empty())
 	{
 		auto it = m_opt_map.find(opt_id);
@@ -687,12 +689,22 @@ void ConfigOptionsGroup::on_change_OG(const t_config_option_key& opt_id, const b
         if (has_multi_variant) {
             opt_index = opt_id.substr(opt_id.find('#') + 1).empty() ? -1 : std::stoi(opt_id.substr(opt_id.find('#') + 1));
         }
-		this->change_opt_value(opt_key, value, opt_index == -1 ? 0 : opt_index);
+        const double scale = layer_height_display_scale(opt_key);
+        if (scale != 1.)
+            stored_value = boost::any_cast<double>(value) / scale;
+		this->change_opt_value(opt_key, stored_value, opt_index == -1 ? 0 : opt_index);
 	}
 
-	OptionsGroup::on_change_OG(opt_id, value);
+	OptionsGroup::on_change_OG(opt_id, stored_value);
     if (custom_ctrl)
         custom_ctrl->refresh_nozzle_mirror_values(opt_id);
+}
+
+double ConfigOptionsGroup::layer_height_display_scale(const std::string &opt_key) const
+{
+    if (!m_use_x2d_physical_layer_heights || (opt_key != "layer_height" && opt_key != "initial_layer_print_height"))
+        return 1.;
+    return x2d_main_layer_height_scale(x2d_layer_height_ui_config());
 }
 
 void ConfigOptionsGroup::back_to_initial_value(const std::string& opt_key)
@@ -748,6 +760,8 @@ void ConfigOptionsGroup::back_to_config_value(const DynamicPrintConfig& config, 
 		     opt_key == "printable_area"				||
 		     opt_key == "compatible_printers"	|| opt_key == "compatible_prints" ) {
         value = get_config_value(config, opt_key);
+        if (layer_height_display_scale(opt_key) != 1.)
+            value = config.opt_float(opt_key);
         this->change_opt_value(opt_key, value);
         return;
     }
@@ -1131,7 +1145,7 @@ boost::any ConfigOptionsGroup::get_config_value(const DynamicPrintConfig& config
                 config.opt_float(opt_key2, idx) :
                 opt->type == coFloat ? config.opt_float(opt_key2) :
                 config.option<ConfigOptionPercents>(opt_key2)->get_at(idx);
-            ret = double_to_string(val);
+            ret = double_to_string(val * layer_height_display_scale(opt_key2));
         }
         break;
     }
@@ -1292,7 +1306,7 @@ boost::any ConfigOptionsGroup::get_config_value2(const DynamicPrintConfig& confi
             config.opt_float(opt_key, idx) :
             opt->type == coFloat ? config.opt_float(opt_key) :
             config.option<ConfigOptionPercents>(opt_key)->get_at(idx);
-        ret = val;
+        ret = val * layer_height_display_scale(opt_key);
     }
                 break;
     case coString:

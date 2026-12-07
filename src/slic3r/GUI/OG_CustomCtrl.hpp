@@ -42,6 +42,8 @@ class OG_CustomCtrl :public wxPanel
     bool    m_nozzle_mirror_refresh_pending{false};
     double  m_primary_nozzle_diameter{0.0};
     std::vector<double> m_nozzle_diameters;
+    DynamicPrintConfig m_x2d_layer_height_config;
+    std::vector<double> m_x2d_layer_height_diameters;
     ConfigOptionMode m_mode{comSimple};
 
     struct CtrlLine {
@@ -77,6 +79,7 @@ class OG_CustomCtrl :public wxPanel
         void    render_multi_nozzle_auto(wxDC& dc, Field* field);
         void    render_nozzle_mirrors(wxDC& dc, wxCoord h_pos, wxCoord v_pos, Field* field);
         void    update_nozzle_mirror_height();
+        const std::vector<double>& mirror_diameters() const;
         bool    multi_nozzle_auto_active() const;
         bool    nozzle_group_active() const;
         void    render_nozzle_group_arrow(wxDC& dc, wxCoord h_pos, wxCoord v_pos);

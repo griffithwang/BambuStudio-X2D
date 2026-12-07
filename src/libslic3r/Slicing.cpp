@@ -70,7 +70,8 @@ SlicingParameters SlicingParameters::create_from_config(
 	int                      layer_grid_multiplier,
 	double                   single_diameter_layering_nozzle,
 	int                      raft_filament_id,
-	double                   preset_nozzle_diameter)
+	double                   preset_nozzle_diameter,
+	int                      x2d_auxiliary_ratio)
 {
     SlicingParameters params;
     params.layer_grid_subdivision = std::max(1, layer_grid_subdivision);
@@ -167,17 +168,29 @@ SlicingParameters SlicingParameters::create_from_config(
         params.gap_support_object = std::round(params.gap_support_object / params.layer_height + EPSILON) * params.layer_height;
     }
 
+    params.raft_first_layer_height = initial_layer_print_height;
     if (params.base_raft_layers > 0) {
+        // Raft heights are separate from regular layer merging. Keep their dedicated sizing, subject to
+        // the 0.4 mm auxiliary nozzle's physical ceiling in the custom X2D mixed modes.
+        const auto cap_raft_height = [&](double height, double nozzle) {
+            return x2d_auxiliary_ratio > 2 && ! params.single_diameter_layering && std::abs(nozzle - 0.4) <= EPSILON
+                ? std::min(height, adaptive_layer_height_range(nozzle).max_height)
+                : height;
+        };
 		params.interface_raft_layers = (params.base_raft_layers + 1) / 2;
         params.base_raft_layers -= params.interface_raft_layers;
         // Use as large as possible layer height for the intermediate raft layers.
-        params.base_raft_layer_height       = std::max(params.layer_height, 0.75 * support_material_extruder_dmr);
-        params.interface_raft_layer_height  = std::max(params.layer_height, 0.75 * support_material_interface_extruder_dmr);
+        params.base_raft_layer_height = cap_raft_height(
+            std::max(params.layer_height, 0.75 * support_material_extruder_dmr), support_material_extruder_dmr);
+        params.interface_raft_layer_height = cap_raft_height(
+            std::max(params.layer_height, 0.75 * support_material_interface_extruder_dmr), support_material_interface_extruder_dmr);
         params.first_object_layer_bridging  = false;
-        params.contact_raft_layer_height    = std::max(params.layer_height, 0.75 * support_material_interface_extruder_dmr);
+        params.contact_raft_layer_height    = params.interface_raft_layer_height;
         params.first_object_layer_height    = params.layer_height;
+        const double first_raft_nozzle = params.base_raft_layers > 0 ? support_material_extruder_dmr :
+            support_material_interface_extruder_dmr;
+        params.raft_first_layer_height = cap_raft_height(params.raft_first_layer_height, first_raft_nozzle);
     }
-    params.raft_first_layer_height = initial_layer_print_height;
 
     // 多口径自动 raft：各层按所选口径定层高，上面按最细口径算出的层高对粗口径太薄；
     // 首层按口径比例换算设定的首层层高，与指定支撑耗材时的树支撑首层一致。
