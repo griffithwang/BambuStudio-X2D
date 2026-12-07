@@ -1,0 +1,28 @@
+name: Build X2D Windows x64
+
+on:
+  push:
+    branches:
+      - x2d/h2d-mixed-nozzles-2.9.2
+    paths:
+      - 'deps/**'
+      - 'src/**'
+      - 'resources/**'
+      - 'tests/**'
+      - 'version.inc'
+      - '**/CMakeLists.txt'
+      - '.github/workflows/build_*.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/build_check_cache.yml
+    with:
+      os: windows-latest
